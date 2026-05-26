@@ -6,10 +6,8 @@ import { payments } from "./payments";
 import { products } from "./products";
 import { recurringOrders } from "./recurring-orders";
 import { tenants } from "./tenants";
-import { users } from "./users";
 
 export * from "./tenants";
-export * from "./users";
 export * from "./customers";
 export * from "./products";
 export * from "./orders";
@@ -18,18 +16,10 @@ export * from "./payments";
 export * from "./recurring-orders";
 
 export const tenantRelations = relations(tenants, ({ many }) => ({
-  users: many(users),
   customers: many(customers),
   products: many(products),
   orders: many(orders),
   recurringOrders: many(recurringOrders),
-}));
-
-export const userRelations = relations(users, ({ one }) => ({
-  tenant: one(tenants, {
-    fields: [users.tenantId],
-    references: [tenants.id],
-  }),
 }));
 
 export const customerRelations = relations(customers, ({ one, many }) => ({

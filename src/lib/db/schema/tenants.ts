@@ -6,6 +6,7 @@ export const tenants = pgTable("tenants", {
   id: uuid("id").primaryKey().defaultRandom(),
   businessName: text("business_name").notNull(),
   ownerName: text("owner_name").notNull(),
+  email: text("email").notNull().unique(),
   phone: text("phone").notNull().unique(),
   plan: planEnum("plan").notNull().default("free"),
   planExpiresAt: timestamp("plan_expires_at", { withTimezone: true }),

@@ -6,12 +6,12 @@ const sampleOrders = [
   { customerName: "Ritu Shah", items: "Tiffin meal plan", amount: 280, status: "Paid" },
 ];
 
-export default function TodayPage() {
+export default function PrepBoardPage() {
   return (
     <section className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
       <header>
-        <p className="text-sm font-semibold text-muted-foreground">Today</p>
-        <h1 className="mt-1 text-3xl font-bold">Kitchen queue</h1>
+        <p className="text-sm font-semibold text-muted-foreground">Prep Board</p>
+        <h1 className="mt-1 text-3xl font-bold tracking-normal">Kitchen queue</h1>
       </header>
       <div className="grid gap-3">
         {sampleOrders.map((order) => (

@@ -61,7 +61,7 @@ export async function login(
     return { fields, message: error.message };
   }
 
-  redirect("/today");
+  redirect("/dashboard");
 }
 
 export async function signup(
@@ -133,5 +133,5 @@ export async function signup(
     };
   }
 
-  redirect("/today");
+  redirect("/dashboard");
 }

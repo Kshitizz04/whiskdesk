@@ -9,13 +9,13 @@ interface OrderCardProps {
 
 export function OrderCard({ amount, customerName, items, status }: OrderCardProps) {
   return (
-    <article className="rounded-lg border border-border bg-white p-4 shadow-sm">
+    <article className="rounded-xl border border-border bg-card p-4 shadow-sm">
       <div className="flex items-start justify-between gap-4">
         <div>
           <h2 className="text-lg font-bold">{customerName}</h2>
           <p className="mt-1 text-sm text-muted-foreground">{items}</p>
         </div>
-        <span className="rounded-md bg-muted px-3 py-1 text-sm font-semibold text-muted-foreground">
+        <span className="rounded-md bg-muted px-3 py-1 text-sm font-semibold text-primary">
           {status}
         </span>
       </div>

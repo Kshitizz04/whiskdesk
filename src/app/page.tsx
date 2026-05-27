@@ -38,7 +38,7 @@ export default function Home() {
               Built for home bakers and tiffin kitchens
             </p>
             <h1 className="mt-5 max-w-3xl text-4xl font-black leading-tight text-foreground sm:text-5xl">
-              Run today&apos;s orders without losing track of customers, products, or payments.
+              Run today&apos;s orders without losing track of customers, prep, or payments.
             </h1>
             <p className="mt-5 max-w-2xl text-lg font-medium leading-8 text-muted-foreground">
               WhiskDesk gives small food businesses a mobile-first kitchen queue, simple order
@@ -53,7 +53,7 @@ export default function Home() {
                 <ArrowRight aria-hidden="true" size={19} />
               </Link>
               <Link
-                className="inline-flex min-h-12 items-center justify-center rounded-md border border-border bg-white px-5 text-base font-bold text-foreground"
+                className="inline-flex min-h-12 items-center justify-center rounded-md border border-border bg-card px-5 text-base font-bold text-foreground"
                 href="/login"
               >
                 I already have an account
@@ -62,7 +62,7 @@ export default function Home() {
           </div>
 
           <div className="rounded-lg border border-border bg-muted p-4 shadow-sm">
-            <div className="rounded-md bg-white p-4">
+            <div className="rounded-md bg-card p-4">
               <div className="flex items-center justify-between gap-3 border-b border-border pb-4">
                 <div>
                   <p className="text-sm font-bold text-muted-foreground">Today</p>
@@ -95,7 +95,7 @@ export default function Home() {
 
         <div className="grid gap-3 pb-8 md:grid-cols-3">
           {features.map(({ Icon, body, title }) => (
-            <div className="rounded-lg border border-border bg-white p-4" key={title}>
+            <div className="rounded-lg border border-border bg-card p-4" key={title}>
               <Icon aria-hidden="true" className="text-primary" size={24} />
               <h3 className="mt-3 text-lg font-black">{title}</h3>
               <p className="mt-2 text-sm font-medium leading-6 text-muted-foreground">{body}</p>

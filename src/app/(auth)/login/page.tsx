@@ -11,7 +11,7 @@ export default async function LoginPage() {
   } = await supabase.auth.getUser();
 
   if (user) {
-    redirect("/today");
+    redirect("/dashboard");
   }
 
   return (
@@ -22,7 +22,7 @@ export default async function LoginPage() {
         </div>
         <h1 className="mt-5 text-2xl font-bold">Sign in</h1>
         <p className="mt-2 text-sm font-medium text-muted-foreground">
-          Open your kitchen queue, orders, customers, and products.
+          Open your dashboard, prep board, orders, customers, and payments.
         </p>
         <LoginForm />
         <Link className="mt-5 block text-sm font-semibold text-primary" href="/signup">

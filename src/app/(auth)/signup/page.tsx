@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Store } from "lucide-react";
-import { SignupForm } from "../AuthForms";
 import { createClient } from "@/lib/supabase/server";
+import { SignupForm } from "@/components/auth/AuthForms";
 
 export default async function SignupPage() {
   const supabase = await createClient();

@@ -4,8 +4,7 @@ import { useActionState } from "react";
 import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
 import { Loader2, Lock, Mail, Phone, Store, User } from "lucide-react";
-import type { AuthFormState } from "./actions";
-import { login, signup } from "./actions";
+import { AuthFormState, login, signup } from "@/actions/auth.actions";
 
 const initialState: AuthFormState = { message: "" };
 

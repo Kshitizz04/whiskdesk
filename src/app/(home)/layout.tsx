@@ -1,4 +1,4 @@
-import { BreadcrumbNavigation } from "@/components/BreadcrumbNavigation";
+import { BreadcrumbNavigation } from "@/components/desktop/BreadcrumbNavigation";
 import { Navbar } from "@/components/desktop/Navbar";
 import { BottomNav } from "@/components/mobile/BottomNav";
 

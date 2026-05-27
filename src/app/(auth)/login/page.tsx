@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { LogIn } from "lucide-react";
-import { LoginForm } from "../AuthForms";
 import { createClient } from "@/lib/supabase/server";
+import { LoginForm } from "@/components/auth/AuthForms";
 
 export default async function LoginPage() {
   const supabase = await createClient();

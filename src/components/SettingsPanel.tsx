@@ -1,5 +1,6 @@
 import { BellRing, Building2, ShieldCheck } from "lucide-react";
 
+import { LogoutButton } from "@/components/auth/LogoutButton";
 import { Card, CardContent } from "@/components/ui/card";
 import { DrawerBody, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
 
@@ -43,6 +44,7 @@ export function SettingsPanel() {
               </CardContent>
             </Card>
           ))}
+          <LogoutButton />
         </div>
       </DrawerBody>
     </>

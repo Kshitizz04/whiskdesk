@@ -28,11 +28,11 @@ function isActivePath(pathname: string, href: string) {
 export function Navbar() {
   const pathname = usePathname();
   const isDesktop = useIsDesktop();
-  const { businessName } = useTenantStore();
+  const { businessName, email } = useTenantStore();
   const { activeModal, closeModal, openModal } = useUIStore();
 
-  const tenantName = businessName ?? "Design Ascetic";
-  const tenantEmail = "asceticdesign@gmail.com";
+  const tenantName = businessName ?? "Workspace";
+  const tenantEmail = email ?? "Loading...";
   const initials = tenantName
     .split(" ")
     .map((part) => part[0])

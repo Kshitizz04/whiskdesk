@@ -4,12 +4,18 @@ import { persist } from "zustand/middleware";
 interface TenantState {
   tenantId: string | null;
   businessName: string | null;
+  ownerName: string | null;
+  email: string | null;
+  phone: string | null;
   plan: "free" | "pro" | null;
   orderCountMtd: number;
   wabaConnected: boolean;
   setTenant: (tenant: {
     tenantId: string;
     businessName: string;
+    ownerName: string;
+    email: string;
+    phone: string;
     plan: "free" | "pro";
     orderCountMtd: number;
     wabaConnected: boolean;
@@ -22,6 +28,9 @@ export const useTenantStore = create<TenantState>()(
     (set) => ({
       tenantId: null,
       businessName: null,
+      ownerName: null,
+      email: null,
+      phone: null,
       plan: null,
       orderCountMtd: 0,
       wabaConnected: false,
@@ -30,6 +39,9 @@ export const useTenantStore = create<TenantState>()(
         set({
           tenantId: null,
           businessName: null,
+          ownerName: null,
+          email: null,
+          phone: null,
           plan: null,
           orderCountMtd: 0,
           wabaConnected: false,

@@ -1,14 +1,11 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Store } from "lucide-react";
-import { createClient } from "@/lib/supabase/server";
 import { SignupForm } from "@/components/auth/AuthForms";
+import { getCurrentUser } from "@/lib/auth/session";
 
 export default async function SignupPage() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getCurrentUser();
 
   if (user) {
     redirect("/dashboard");

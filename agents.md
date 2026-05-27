@@ -59,3 +59,6 @@ When handling Meta API tokens, apply strict OAuth callback handling and secure t
 * Use Server Components by default.
 * Only add `"use client"` to components that require interactivity such as Zustand, React Query, or event handlers.
 * Isolate client-heavy logic into separate components and import them into Server Components.
+* Keep page-specific components grouped under `src/components/<page-or-feature>/`, for example `src/components/auth/` for auth UI.
+* Keep only server actions and server-only action helpers in `src/actions`.
+* Keep React Query hooks in `src/queries` using the naming convention `use-<feature>.tsx`, for example `use-orders.tsx`.

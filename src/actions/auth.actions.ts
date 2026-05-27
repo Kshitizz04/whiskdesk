@@ -2,8 +2,8 @@
 
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { db, tenants } from "@/lib/db";
 import { createClient } from "@/lib/supabase/server";
+import { ensureTenantForUser } from "@/lib/tenants/ensure-tenant";
 
 export type AuthFormState = {
   fields?: {
@@ -55,10 +55,14 @@ export async function login(
   }
 
   const supabase = await createClient();
-  const { error } = await supabase.auth.signInWithPassword(parsed.data);
+  const { data, error } = await supabase.auth.signInWithPassword(parsed.data);
 
   if (error) {
     return { fields, message: error.message };
+  }
+
+  if (data.user) {
+    await ensureTenantForUser(data.user);
   }
 
   redirect("/dashboard");
@@ -105,8 +109,7 @@ export async function signup(
   }
 
   try {
-    await db.insert(tenants).values({
-      id: data.user.id,
+    await ensureTenantForUser(data.user, {
       businessName: parsed.data.businessName,
       ownerName: parsed.data.ownerName,
       email: parsed.data.email,
@@ -134,4 +137,10 @@ export async function signup(
   }
 
   redirect("/dashboard");
+}
+
+export async function logout() {
+  const supabase = await createClient();
+  await supabase.auth.signOut();
+  redirect("/login");
 }

@@ -4,19 +4,15 @@ import { Bell, ChefHat, Settings } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+import { NotificationPanel } from "@/components/NotificationPanel";
+import { SettingsPanel } from "@/components/SettingsPanel";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
+import { Drawer, DrawerContent } from "@/components/ui/drawer";
 import { cn } from "@/lib/utils";
 import { useTenantStore } from "@/store/tenant.store";
 import { useUIStore } from "@/store/ui.store";
+import useIsDesktop from "@/hooks/useIsDesktop";
 
 export const dashboardNavItems = [
   { href: "/prep-board", label: "Prep Board" },
@@ -31,6 +27,7 @@ function isActivePath(pathname: string, href: string) {
 
 export function Navbar() {
   const pathname = usePathname();
+  const isDesktop = useIsDesktop();
   const { businessName } = useTenantStore();
   const { activeModal, closeModal, openModal } = useUIStore();
 
@@ -48,7 +45,7 @@ export function Navbar() {
   return (
     <>
       <header className="sticky top-0 z-30 border-b border-border bg-card/95 shadow-sm backdrop-blur">
-        <div className="mx-auto flex min-h-20 w-full max-w-7xl items-center justify-between gap-3 px-4 md:px-8">
+        <div className="mx-auto flex min-h-20 w-full items-center justify-between gap-3 px-4 md:px-8">
           <Link
             aria-label="Go to dashboard"
             className="flex min-h-12 items-center gap-3 rounded-xl pr-2 text-foreground"
@@ -60,14 +57,14 @@ export function Navbar() {
             <span className="hidden text-lg font-bold tracking-normal lg:inline">WhiskDesk</span>
           </Link>
 
-          <nav className="hidden rounded-xl border border-border bg-muted p-1 md:flex">
+          <nav className="hidden rounded-xl gap-3 p-1 md:flex">
             {dashboardNavItems.map((item) => (
               <Link
                 className={cn(
-                  "flex min-h-10 items-center rounded-lg px-4 text-sm font-semibold text-muted-foreground transition-colors",
+                  "flex min-h-10 items-center rounded-full px-4 text-sm font-semibold text-muted-foreground transition-colors",
                   isActivePath(pathname, item.href)
-                    ? "bg-card text-primary shadow-sm"
-                    : "hover:bg-card hover:text-foreground",
+                    ? "bg-muted text-primary"
+                    : "hover:bg-muted hover:text-foreground",
                 )}
                 href={item.href}
                 key={item.href}
@@ -80,6 +77,7 @@ export function Navbar() {
           <div className="flex items-center gap-2">
             <Button
               aria-label="Open notifications"
+              className="cursor-pointer"
               onClick={() => openModal("notifications")}
               size="icon"
               type="button"
@@ -89,6 +87,7 @@ export function Navbar() {
             </Button>
             <Button
               aria-label="Open settings"
+              className="cursor-pointer"
               onClick={() => openModal("settings")}
               size="icon"
               type="button"
@@ -113,21 +112,13 @@ export function Navbar() {
         </div>
       </header>
 
-      <Sheet onOpenChange={(open) => !open && closeModal()} open={drawerOpen}>
-        <SheetContent onClose={closeModal}>
-          <SheetHeader>
-            <SheetDescription>{isNotifications ? "Notifications" : "Settings"}</SheetDescription>
-            <SheetTitle>{isNotifications ? "Latest updates" : "Workspace settings"}</SheetTitle>
-          </SheetHeader>
-          <Card className="mt-8">
-            <CardContent className="p-5 text-sm text-muted-foreground">
-              {isNotifications
-                ? "Notifications will appear here as orders, payments, and customer activity changes."
-                : "Settings shortcuts for your workspace will appear here."}
-            </CardContent>
-          </Card>
-        </SheetContent>
-      </Sheet>
+      <Drawer
+        direction={isDesktop ? "right" : "bottom"}
+        onOpenChange={(open) => !open && closeModal()}
+        open={drawerOpen}
+      >
+        <DrawerContent>{isNotifications ? <NotificationPanel /> : <SettingsPanel />}</DrawerContent>
+      </Drawer>
     </>
   );
 }

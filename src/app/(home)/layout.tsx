@@ -1,3 +1,4 @@
+import { BreadcrumbNavigation } from "@/components/BreadcrumbNavigation";
 import { Navbar } from "@/components/desktop/Navbar";
 import { BottomNav } from "@/components/mobile/BottomNav";
 
@@ -5,6 +6,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   return (
     <div className="min-h-dvh bg-background">
       <Navbar />
+      <BreadcrumbNavigation />
       <main className="w-full pb-20 md:pb-0">{children}</main>
       <BottomNav />
     </div>

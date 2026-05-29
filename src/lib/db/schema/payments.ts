@@ -10,7 +10,7 @@ export const payments = pgTable("payments", {
   method: paymentMethodEnum("method").notNull(),
   upiRef: text("upi_ref"),
   paidAt: timestamp("paid_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}).enableRLS();
 
 export type Payment = typeof payments.$inferSelect;
 export type NewPayment = typeof payments.$inferInsert;

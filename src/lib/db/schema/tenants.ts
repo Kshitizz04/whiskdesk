@@ -15,7 +15,7 @@ export const tenants = pgTable("tenants", {
   wabaAccessToken: text("waba_access_token"),
   wabaConnectedAt: timestamp("waba_connected_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}).enableRLS();
 
 export type Tenant = typeof tenants.$inferSelect;
 export type NewTenant = typeof tenants.$inferInsert;

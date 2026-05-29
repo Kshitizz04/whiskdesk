@@ -1,15 +1,19 @@
 import { relations } from "drizzle-orm";
 import { customers } from "./customers";
+import { menuCategories } from "./menu-categories";
+import { menuItemCustomFields, menuItemCustomFieldValues } from "./menu-item-custom-fields";
+import { menuItems } from "./menu-items";
 import { orderItems } from "./order-items";
 import { orders } from "./orders";
 import { payments } from "./payments";
-import { products } from "./products";
 import { recurringOrders } from "./recurring-orders";
 import { tenants } from "./tenants";
 
 export * from "./tenants";
 export * from "./customers";
-export * from "./products";
+export * from "./menu-categories";
+export * from "./menu-items";
+export * from "./menu-item-custom-fields";
 export * from "./orders";
 export * from "./order-items";
 export * from "./payments";
@@ -17,8 +21,12 @@ export * from "./recurring-orders";
 
 export const tenantRelations = relations(tenants, ({ many }) => ({
   customers: many(customers),
-  products: many(products),
+  menuCategories: many(menuCategories),
+  menuItems: many(menuItems),
+  menuItemCustomFields: many(menuItemCustomFields),
+  menuItemCustomFieldValues: many(menuItemCustomFieldValues),
   orders: many(orders),
+  orderItems: many(orderItems),
   recurringOrders: many(recurringOrders),
 }));
 
@@ -31,13 +39,50 @@ export const customerRelations = relations(customers, ({ one, many }) => ({
   recurringOrders: many(recurringOrders),
 }));
 
-export const productRelations = relations(products, ({ one, many }) => ({
+export const menuCategoryRelations = relations(menuCategories, ({ one, many }) => ({
   tenant: one(tenants, {
-    fields: [products.tenantId],
+    fields: [menuCategories.tenantId],
     references: [tenants.id],
   }),
+  menuItems: many(menuItems),
+  orderItems: many(orderItems),
+}));
+
+export const menuItemRelations = relations(menuItems, ({ one, many }) => ({
+  tenant: one(tenants, {
+    fields: [menuItems.tenantId],
+    references: [tenants.id],
+  }),
+  category: one(menuCategories, {
+    fields: [menuItems.categoryId],
+    references: [menuCategories.id],
+  }),
+  customFieldValues: many(menuItemCustomFieldValues),
   orderItems: many(orderItems),
   recurringOrders: many(recurringOrders),
+}));
+
+export const menuItemCustomFieldRelations = relations(menuItemCustomFields, ({ one, many }) => ({
+  tenant: one(tenants, {
+    fields: [menuItemCustomFields.tenantId],
+    references: [tenants.id],
+  }),
+  values: many(menuItemCustomFieldValues),
+}));
+
+export const menuItemCustomFieldValueRelations = relations(menuItemCustomFieldValues, ({ one }) => ({
+  tenant: one(tenants, {
+    fields: [menuItemCustomFieldValues.tenantId],
+    references: [tenants.id],
+  }),
+  menuItem: one(menuItems, {
+    fields: [menuItemCustomFieldValues.menuItemId],
+    references: [menuItems.id],
+  }),
+  field: one(menuItemCustomFields, {
+    fields: [menuItemCustomFieldValues.fieldId],
+    references: [menuItemCustomFields.id],
+  }),
 }));
 
 export const orderRelations = relations(orders, ({ one, many }) => ({
@@ -54,13 +99,21 @@ export const orderRelations = relations(orders, ({ one, many }) => ({
 }));
 
 export const orderItemRelations = relations(orderItems, ({ one }) => ({
+  tenant: one(tenants, {
+    fields: [orderItems.tenantId],
+    references: [tenants.id],
+  }),
   order: one(orders, {
     fields: [orderItems.orderId],
     references: [orders.id],
   }),
-  product: one(products, {
-    fields: [orderItems.productId],
-    references: [products.id],
+  menuItem: one(menuItems, {
+    fields: [orderItems.menuItemId],
+    references: [menuItems.id],
+  }),
+  category: one(menuCategories, {
+    fields: [orderItems.categoryId],
+    references: [menuCategories.id],
   }),
 }));
 
@@ -80,8 +133,8 @@ export const recurringOrderRelations = relations(recurringOrders, ({ one }) => (
     fields: [recurringOrders.customerId],
     references: [customers.id],
   }),
-  product: one(products, {
-    fields: [recurringOrders.productId],
-    references: [products.id],
+  menuItem: one(menuItems, {
+    fields: [recurringOrders.menuItemId],
+    references: [menuItems.id],
   }),
 }));

@@ -12,7 +12,7 @@ const features = [
   },
   {
     Icon: PackageCheck,
-    title: "Product memory",
+    title: "Menu memory",
     body: "Keep repeat items and prices ready for new orders.",
   },
   {

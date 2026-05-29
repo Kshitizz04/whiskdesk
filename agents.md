@@ -19,7 +19,7 @@ You are an expert full-stack developer working on WhiskDesk, a Next.js Progressi
 
 ### 1. Multi-Tenant Data Isolation
 
-This is a multi-tenant B2B application. Every core table such as customers, orders, and products contains a `tenant_id`.
+This is a multi-tenant B2B application. Every core table such as customers, orders, and menu items contains a `tenant_id`.
 
 * Always scope requests to the current tenant.
 * Do not write Drizzle queries without a `.where(eq(table.tenantId, currentTenantId))` clause, even though Row Level Security is active at the database level.
@@ -51,7 +51,9 @@ When handling Meta API tokens, apply strict OAuth callback handling and secure t
 
 * Do not use Prisma syntax. Use only Drizzle ORM syntax.
 * Use `DATABASE_URL` on port 6543 through the pooler for application queries.
-* Use `DATABASE_DIRECT_URL` on port 5432 directly only for migrations.
+* The database is currently disposable/draft data. Do not spend effort preserving data through migrations unless explicitly requested.
+* For schema changes, use `npm run db:sync` as the Drizzle equivalent of TypeORM `synchronize`; prefer pushing the current schema directly over generating migrations.
+* Use `DATABASE_DIRECT_URL` on port 5432 directly only for schema push/migration tooling.
 * Define relationships clearly in the schema index file.
 
 ### 6. Component Organization

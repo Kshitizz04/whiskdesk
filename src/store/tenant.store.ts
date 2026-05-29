@@ -9,6 +9,7 @@ interface TenantState {
   email: string | null;
   phone: string | null;
   plan: "free" | "pro" | null;
+  planExpiresAt: string | null;
   orderCountMtd: number;
   wabaConnected: boolean;
   setTenant: (tenant: {
@@ -19,6 +20,7 @@ interface TenantState {
     email: string;
     phone: string;
     plan: "free" | "pro";
+    planExpiresAt: string | null;
     orderCountMtd: number;
     wabaConnected: boolean;
   }) => void;
@@ -35,6 +37,7 @@ export const useTenantStore = create<TenantState>()(
       email: null,
       phone: null,
       plan: null,
+      planExpiresAt: null,
       orderCountMtd: 0,
       wabaConnected: false,
       setTenant: (tenant) => set(tenant),
@@ -47,6 +50,7 @@ export const useTenantStore = create<TenantState>()(
           email: null,
           phone: null,
           plan: null,
+          planExpiresAt: null,
           orderCountMtd: 0,
           wabaConnected: false,
         }),

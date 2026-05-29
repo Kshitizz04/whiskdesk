@@ -14,6 +14,7 @@ export type TenantInfo = {
   email: string;
   phone: string;
   plan: "free" | "pro";
+  planExpiresAt: string | null;
   orderCountMtd: number;
   wabaConnected: boolean;
 };
@@ -33,6 +34,7 @@ const tenantSelection = {
   email: tenants.email,
   phone: tenants.phone,
   plan: tenants.plan,
+  planExpiresAt: tenants.planExpiresAt,
   orderCountMtd: tenants.orderCountMtd,
   wabaConnectedAt: tenants.wabaConnectedAt,
 };
@@ -45,6 +47,7 @@ type TenantRow = {
   email: string;
   phone: string;
   plan: "free" | "pro";
+  planExpiresAt: Date | null;
   orderCountMtd: number;
   wabaConnectedAt: Date | null;
 };
@@ -58,6 +61,7 @@ function toTenantInfo(tenant: TenantRow): TenantInfo {
     email: tenant.email,
     phone: tenant.phone,
     plan: tenant.plan,
+    planExpiresAt: tenant.planExpiresAt?.toISOString() ?? null,
     orderCountMtd: tenant.orderCountMtd,
     wabaConnected: tenant.wabaConnectedAt !== null,
   };

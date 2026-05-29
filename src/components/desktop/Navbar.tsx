@@ -111,7 +111,7 @@ export function Navbar() {
               className="flex min-h-12 items-center gap-3 rounded-xl px-1.5 text-foreground transition-colors hover:bg-muted"
               href="/organisation"
             >
-              <Avatar>
+              <Avatar className="size-12">
                 <AvatarFallback>{initials}</AvatarFallback>
                 {businessImageUrl ? (
                   <Image

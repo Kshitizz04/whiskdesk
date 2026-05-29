@@ -5,10 +5,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   completeMediaUpload,
   prepareMediaUpload,
-  type MediaOwnerType,
-  type MediaUsage,
 } from "@/actions/media.actions";
 import { createClient } from "@/lib/supabase/client";
+import type { MediaOwnerType, MediaUsage } from "@/lib/media/types";
 import { tenantQueryKey } from "@/queries/use-tenants";
 
 type UploadImageInput = {

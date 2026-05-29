@@ -6,34 +6,14 @@ import { revalidatePath } from "next/cache";
 
 import { getCurrentTenantId, getCurrentUser } from "@/lib/auth/session";
 import { db, mediaAssets, menuItems, tenants } from "@/lib/db";
+import {
+  MEDIA_BUCKET,
+  type CompleteMediaUploadInput,
+  type PreparedMediaUpload,
+  type PrepareMediaUploadInput,
+} from "@/lib/media/types";
 import { createClient } from "@/lib/supabase/server";
 import { ensureTenantForUser } from "@/lib/tenants/ensure-tenant";
-
-export const MEDIA_BUCKET = "media";
-
-export type MediaOwnerType = "tenant" | "menu_item";
-export type MediaUsage = "business_image" | "menu_item_image";
-
-export type PrepareMediaUploadInput = {
-  ownerType: MediaOwnerType;
-  ownerId?: string;
-  usage: MediaUsage;
-  fileName: string;
-  mimeType: string;
-  sizeBytes: number;
-};
-
-export type CompleteMediaUploadInput = PrepareMediaUploadInput & {
-  objectPath: string;
-};
-
-export type PreparedMediaUpload = {
-  bucket: typeof MEDIA_BUCKET;
-  objectPath: string;
-  publicUrl: string;
-  token: string;
-  signedUrl: string;
-};
 
 const IMAGE_MIME_EXTENSIONS = {
   "image/jpeg": "jpg",

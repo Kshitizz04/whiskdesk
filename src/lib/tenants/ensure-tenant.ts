@@ -9,6 +9,7 @@ import { getCurrentTenantId } from "@/lib/auth/session";
 export type TenantInfo = {
   tenantId: string;
   businessName: string;
+  businessImageUrl: string | null;
   ownerName: string;
   email: string;
   phone: string;
@@ -27,6 +28,7 @@ export type TenantProfileFallback = {
 const tenantSelection = {
   tenantId: tenants.id,
   businessName: tenants.businessName,
+  businessImageUrl: tenants.businessImageUrl,
   ownerName: tenants.ownerName,
   email: tenants.email,
   phone: tenants.phone,
@@ -38,6 +40,7 @@ const tenantSelection = {
 type TenantRow = {
   tenantId: string;
   businessName: string;
+  businessImageUrl: string | null;
   ownerName: string;
   email: string;
   phone: string;
@@ -50,6 +53,7 @@ function toTenantInfo(tenant: TenantRow): TenantInfo {
   return {
     tenantId: tenant.tenantId,
     businessName: tenant.businessName,
+    businessImageUrl: tenant.businessImageUrl,
     ownerName: tenant.ownerName,
     email: tenant.email,
     phone: tenant.phone,

@@ -51,7 +51,7 @@ When handling Meta API tokens, apply strict OAuth callback handling and secure t
 
 * Do not use Prisma syntax. Use only Drizzle ORM syntax.
 * Use `DATABASE_URL` on port 6543 through the pooler for application queries.
-* The database is currently disposable/draft data. Do not spend effort preserving data through migrations unless explicitly requested.
+* The database is currently has draft data. Do not spend effort preserving data through migrations unless explicitly requested.
 * For schema changes, use `npm run db:sync` as the Drizzle equivalent of TypeORM `synchronize`; prefer pushing the current schema directly over generating migrations.
 * Use `DATABASE_DIRECT_URL` on port 5432 directly only for schema push/migration tooling.
 * Define relationships clearly in the schema index file.

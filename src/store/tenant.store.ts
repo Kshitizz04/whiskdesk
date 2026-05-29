@@ -4,6 +4,7 @@ import { persist } from "zustand/middleware";
 interface TenantState {
   tenantId: string | null;
   businessName: string | null;
+  businessImageUrl: string | null;
   ownerName: string | null;
   email: string | null;
   phone: string | null;
@@ -13,6 +14,7 @@ interface TenantState {
   setTenant: (tenant: {
     tenantId: string;
     businessName: string;
+    businessImageUrl: string | null;
     ownerName: string;
     email: string;
     phone: string;
@@ -28,6 +30,7 @@ export const useTenantStore = create<TenantState>()(
     (set) => ({
       tenantId: null,
       businessName: null,
+      businessImageUrl: null,
       ownerName: null,
       email: null,
       phone: null,
@@ -39,6 +42,7 @@ export const useTenantStore = create<TenantState>()(
         set({
           tenantId: null,
           businessName: null,
+          businessImageUrl: null,
           ownerName: null,
           email: null,
           phone: null,

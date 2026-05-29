@@ -3,6 +3,7 @@ import { customers } from "./customers";
 import { menuCategories } from "./menu-categories";
 import { menuItemCustomFields, menuItemCustomFieldValues } from "./menu-item-custom-fields";
 import { menuItems } from "./menu-items";
+import { mediaAssets } from "./media-assets";
 import { orderItems } from "./order-items";
 import { orders } from "./orders";
 import { payments } from "./payments";
@@ -14,6 +15,7 @@ export * from "./customers";
 export * from "./menu-categories";
 export * from "./menu-items";
 export * from "./menu-item-custom-fields";
+export * from "./media-assets";
 export * from "./orders";
 export * from "./order-items";
 export * from "./payments";
@@ -25,9 +27,17 @@ export const tenantRelations = relations(tenants, ({ many }) => ({
   menuItems: many(menuItems),
   menuItemCustomFields: many(menuItemCustomFields),
   menuItemCustomFieldValues: many(menuItemCustomFieldValues),
+  mediaAssets: many(mediaAssets),
   orders: many(orders),
   orderItems: many(orderItems),
   recurringOrders: many(recurringOrders),
+}));
+
+export const mediaAssetRelations = relations(mediaAssets, ({ one }) => ({
+  tenant: one(tenants, {
+    fields: [mediaAssets.tenantId],
+    references: [tenants.id],
+  }),
 }));
 
 export const customerRelations = relations(customers, ({ one, many }) => ({

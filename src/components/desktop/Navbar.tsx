@@ -6,7 +6,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import logoMark from "@/assets/logo-art-zoomed.png";
-import logoText from "@/assets/logo-text.png";
 import { NotificationPanel } from "@/components/NotificationPanel";
 import { SettingsPanel } from "@/components/SettingsPanel";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -31,7 +30,7 @@ function isActivePath(pathname: string, href: string) {
 export function Navbar() {
   const pathname = usePathname();
   const isDesktop = useIsDesktop();
-  const { businessName, email } = useTenantStore();
+  const { businessImageUrl, businessName, email } = useTenantStore();
   const { activeModal, closeModal, openModal } = useUIStore();
 
   const tenantName = businessName ?? "Workspace";
@@ -114,6 +113,15 @@ export function Navbar() {
             >
               <Avatar>
                 <AvatarFallback>{initials}</AvatarFallback>
+                {businessImageUrl ? (
+                  <Image
+                    alt={`${tenantName} business image`}
+                    className="object-cover"
+                    fill
+                    sizes="40px"
+                    src={businessImageUrl}
+                  />
+                ) : null}
               </Avatar>
               <span className="hidden min-w-0 lg:block">
                 <span className="block max-w-40 truncate text-sm font-bold">{tenantName}</span>

@@ -1,17 +1,17 @@
 {
   "name": "WhiskDesk",
   "short_name": "WhiskDesk",
-  "description": "Order and customer management for home food businesses",
-  "start_url": "/today",
+  "description": "Your kitchen's frontdesk",
+  "start_url": "/dashboard",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#ffffff",
-  "theme_color": "#ff6b35",
+  "background_color": "#f7fbfb",
+  "theme_color": "#164168",
   "icons": [
     { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
     {
-      "src": "/icons/icon-512.png",
+      "src": "/icons/maskable-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"

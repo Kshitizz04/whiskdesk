@@ -1,9 +1,12 @@
 "use client";
 
-import { Bell, ChefHat, Settings } from "lucide-react";
+import { Bell, Settings } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+import logoMark from "@/assets/logo-art-zoomed.png";
+import logoText from "@/assets/logo-text.png";
 import { NotificationPanel } from "@/components/NotificationPanel";
 import { SettingsPanel } from "@/components/SettingsPanel";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -51,10 +54,21 @@ export function Navbar() {
             className="flex min-h-12 items-center gap-3 rounded-xl pr-2 text-foreground"
             href="/dashboard"
           >
-            <span className="grid size-11 place-items-center rounded-xl bg-primary text-primary-foreground shadow-sm">
-              <ChefHat aria-hidden="true" className="size-6" />
+            <span className="grid size-12 place-items-center overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-border">
+              <Image
+                alt=""
+                aria-hidden="true"
+                className="size-10 object-contain"
+                priority
+                src={logoMark}
+              />
             </span>
-            <span className="hidden text-lg font-bold tracking-normal lg:inline">WhiskDesk</span>
+            <Image
+              alt="WhiskDesk"
+              className="hidden h-9 w-auto object-contain lg:block"
+              priority
+              src={logoText}
+            />
           </Link>
 
           <nav className="hidden rounded-xl gap-3 p-1 md:flex">

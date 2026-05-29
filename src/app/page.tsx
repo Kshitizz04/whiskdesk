@@ -1,5 +1,8 @@
 import Link from "next/link";
+import Image from "next/image";
 import { ArrowRight, ClipboardList, MessageCircle, PackageCheck, Smartphone } from "lucide-react";
+
+import logoText from "@/assets/logo-text.png";
 
 const features = [
   {
@@ -24,8 +27,15 @@ export default function Home() {
     <main className="min-h-dvh bg-background">
       <section className="mx-auto flex min-h-dvh w-full max-w-6xl flex-col px-4 py-5 sm:px-6 lg:px-8">
         <header className="flex items-center justify-between gap-4">
-          <Link className="text-xl font-black text-foreground" href="/">
-            WhiskDesk
+          <Link className="relative h-12 w-36 shrink-0" href="/" aria-label="WhiskDesk home">
+            <Image
+              alt="WhiskDesk"
+              className="object-contain object-left"
+              fill
+              priority
+              sizes="144px"
+              src={logoText}
+            />
           </Link>
           <Link className="text-sm font-bold text-primary" href="/login">
             Sign in
@@ -68,7 +78,7 @@ export default function Home() {
                   <p className="text-sm font-bold text-muted-foreground">Today</p>
                   <h2 className="mt-1 text-2xl font-black">Kitchen queue</h2>
                 </div>
-                <Smartphone aria-hidden="true" className="text-primary" size={28} />
+                <Smartphone aria-hidden="true" className="text-accent" size={28} />
               </div>
               <div className="mt-4 grid gap-3">
                 {[
@@ -96,7 +106,7 @@ export default function Home() {
         <div className="grid gap-3 pb-8 md:grid-cols-3">
           {features.map(({ Icon, body, title }) => (
             <div className="rounded-lg border border-border bg-card p-4" key={title}>
-              <Icon aria-hidden="true" className="text-primary" size={24} />
+              <Icon aria-hidden="true" className="text-accent" size={24} />
               <h3 className="mt-3 text-lg font-black">{title}</h3>
               <p className="mt-2 text-sm font-medium leading-6 text-muted-foreground">{body}</p>
             </div>

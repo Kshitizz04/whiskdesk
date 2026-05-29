@@ -47,14 +47,14 @@ export function Navbar() {
 
   return (
     <>
-      <header className="sticky top-0 z-30 border-b border-border bg-card/95 shadow-sm backdrop-blur">
+      <header className="sticky top-0 z-30 bg-card shadow-md shadow-border backdrop-blur">
         <div className="mx-auto flex min-h-20 w-full items-center justify-between gap-3 px-4 md:px-8">
           <Link
             aria-label="Go to dashboard"
             className="flex min-h-12 items-center gap-3 rounded-xl pr-2 text-foreground"
             href="/dashboard"
           >
-            <span className="grid size-12 place-items-center overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-border">
+            <span className="grid size-12 place-items-center overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-border flex-shrink-0">
               <Image
                 alt=""
                 aria-hidden="true"
@@ -63,12 +63,10 @@ export function Navbar() {
                 src={logoMark}
               />
             </span>
-            <Image
-              alt="WhiskDesk"
-              className="hidden h-9 w-auto object-contain lg:block"
-              priority
-              src={logoText}
-            />
+            <span className="hidden lg:flex items-center font-bold text-2xl">
+              <h1>Whisk</h1>
+              <h1 className="text-accent">Desk</h1>
+            </span>
           </Link>
 
           <nav className="hidden rounded-xl gap-3 p-1 md:flex">

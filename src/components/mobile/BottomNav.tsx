@@ -10,7 +10,7 @@ export function BottomNav() {
   const pathname = usePathname();
 
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-white md:hidden">
+    <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-card md:hidden">
       <div className="grid grid-cols-4">
         {dashboardNavItems.map((item) => {
           const active = pathname === item.href || pathname.startsWith(`${item.href}/`);

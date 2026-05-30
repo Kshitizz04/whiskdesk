@@ -16,7 +16,12 @@ import {
 import { mediaDeleteAfter } from "@/lib/media/cleanup";
 import { ensureTenantForUser } from "@/lib/tenants/ensure-tenant";
 
-const menuPath = "/organisation/menu";
+const menuPaths = [
+  "/organisation/menu",
+  "/organisation/menu/items",
+  "/organisation/menu/categories",
+  "/organisation/menu/custom-fields",
+];
 
 const idSchema = z.string().uuid();
 const sortOrderSchema = z.coerce.number().int().min(0).max(9999);
@@ -77,7 +82,9 @@ async function getAuthenticatedTenantId() {
 }
 
 function revalidateMenu() {
-  revalidatePath(menuPath);
+  for (const path of menuPaths) {
+    revalidatePath(path);
+  }
 }
 
 function toMoneyValue(value: number) {

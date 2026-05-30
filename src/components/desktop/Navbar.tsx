@@ -11,17 +11,11 @@ import { SettingsPanel } from "@/components/SettingsPanel";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Drawer, DrawerContent } from "@/components/ui/drawer";
+import { appNavItems } from "@/lib/navigation/app-nav";
 import { cn } from "@/lib/utils";
 import { useTenantStore } from "@/store/tenant.store";
 import { useUIStore } from "@/store/ui.store";
 import useIsDesktop from "@/hooks/useIsDesktop";
-
-export const dashboardNavItems = [
-  { href: "/prep-board", label: "Prep Board" },
-  { href: "/orders", label: "Orders" },
-  { href: "/customers", label: "Customers" },
-  { href: "/payments", label: "Payments" },
-];
 
 function isActivePath(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`);
@@ -69,7 +63,7 @@ export function Navbar() {
           </Link>
 
           <nav className="hidden rounded-xl gap-3 p-1 md:flex">
-            {dashboardNavItems.map((item) => (
+            {appNavItems.map((item) => (
               <Link
                 className={cn(
                   "flex min-h-10 items-center rounded-full px-4 text-sm font-semibold text-muted-foreground transition-colors",

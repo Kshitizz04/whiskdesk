@@ -7,10 +7,14 @@ import { usePathname } from "next/navigation";
 const segmentLabels: Record<string, string> = {
   customers: "Customers",
   dashboard: "Dashboard",
+  categories: "Categories",
+  "custom-fields": "Custom fields",
+  items: "Items",
   menu: "Your Menu",
   organisation: "Organisation",
   orders: "Orders",
   payments: "Payments",
+  profile: "Your Organisation",
   "prep-board": "Prep Board",
 };
 

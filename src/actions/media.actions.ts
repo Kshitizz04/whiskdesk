@@ -25,6 +25,12 @@ const IMAGE_MIME_EXTENSIONS = {
 } as const;
 
 const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024;
+const MENU_REVALIDATION_PATHS = [
+  "/organisation/menu",
+  "/organisation/menu/items",
+  "/organisation/menu/categories",
+  "/organisation/menu/custom-fields",
+];
 
 function assertMediaOwnerUsage(input: Pick<PrepareMediaUploadInput, "ownerType" | "usage">) {
   if (input.ownerType === "tenant" && input.usage !== "business_image") {
@@ -33,6 +39,12 @@ function assertMediaOwnerUsage(input: Pick<PrepareMediaUploadInput, "ownerType" 
 
   if (input.ownerType === "menu_item" && input.usage !== "menu_item_image") {
     throw new Error("Menu item uploads must use menu_item_image.");
+  }
+}
+
+function revalidateMenuRoutes() {
+  for (const path of MENU_REVALIDATION_PATHS) {
+    revalidatePath(path);
   }
 }
 
@@ -230,7 +242,7 @@ export async function completeMediaUpload(input: CompleteMediaUploadInput) {
       .update(menuItems)
       .set({ imageUrl: publicUrl })
       .where(and(eq(menuItems.tenantId, tenantId), eq(menuItems.id, ownerId)));
-    revalidatePath("/organisation/menu");
+    revalidateMenuRoutes();
   }
 
   if (input.cleanupPrevious !== false) {
@@ -264,7 +276,7 @@ export async function removeMediaImage(input: RemoveMediaImageInput) {
       .update(menuItems)
       .set({ imageUrl: null })
       .where(and(eq(menuItems.tenantId, tenantId), eq(menuItems.id, ownerId)));
-    revalidatePath("/organisation/menu");
+    revalidateMenuRoutes();
   }
 
   await queueMediaAssetDeletionByPublicUrl({

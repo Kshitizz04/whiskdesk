@@ -55,7 +55,6 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from "@/components/ui/drawer";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Tooltip,
   TooltipContent,
@@ -70,15 +69,15 @@ import type {
   MenuCustomFieldType,
   MenuItemDto,
 } from "@/lib/menu/menu-data";
+import type { OrganisationMenuSection } from "@/lib/navigation/organisation-nav";
 import { cn, formatINR } from "@/lib/utils";
 
 type MenuManagerProps = {
   categories: MenuCategoryDto[];
   customFields: MenuCustomFieldDto[];
   items: MenuItemDto[];
+  section: OrganisationMenuSection;
 };
-
-type Tab = "items" | "categories" | "fields";
 
 type DrawerState =
   | { kind: "category"; category: MenuCategoryDto | null }
@@ -270,10 +269,9 @@ function compactValue(field: MenuCustomFieldDto, item: MenuItemDto) {
   return String(value);
 }
 
-export function MenuManager({ categories, customFields, items }: MenuManagerProps) {
+export function MenuManager({ categories, customFields, items, section }: MenuManagerProps) {
   const router = useRouter();
   const isDesktop = useIsDesktop();
-  const [activeTab, setActiveTab] = useState<Tab>("items");
   const [drawer, setDrawer] = useState<DrawerState>(null);
   const [deleteState, setDeleteState] = useState<DeleteState>(null);
   const [categoryForm, setCategoryForm] = useState<CategoryFormState>(categoryFormFrom(null));
@@ -435,12 +433,12 @@ export function MenuManager({ categories, customFields, items }: MenuManagerProp
   }
 
   const addButton =
-    activeTab === "categories" ? (
+    section === "categories" ? (
       <Button onClick={() => openCategoryDrawer(null)} size="sm" type="button">
         <Plus aria-hidden="true" className="size-4" />
         Add category
       </Button>
-    ) : activeTab === "fields" ? (
+    ) : section === "custom-fields" ? (
       <Button onClick={() => openFieldDrawer(null)} size="sm" type="button">
         <Plus aria-hidden="true" className="size-4" />
         Add field
@@ -454,17 +452,11 @@ export function MenuManager({ categories, customFields, items }: MenuManagerProp
 
   return (
     <TooltipProvider delayDuration={250}>
-      <Tabs className="grid gap-4" onValueChange={(value) => setActiveTab(value as Tab)} value={activeTab}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <TabsList>
-            <TabsTrigger value="items">Items</TabsTrigger>
-            <TabsTrigger value="categories">Categories</TabsTrigger>
-            <TabsTrigger value="fields">Custom fields</TabsTrigger>
-          </TabsList>
-          {addButton}
-        </div>
+      <div className="grid gap-4">
+        <div className="flex justify-end">{addButton}</div>
 
-        <TabsContent className="grid gap-4" value="items">
+        {section === "items" ? (
+          <div className="grid gap-4">
           <div className="flex gap-2 overflow-x-auto pb-1">
             <Toggle
               onPressedChange={() => setCategoryFilter("all")}
@@ -575,9 +567,11 @@ export function MenuManager({ categories, customFields, items }: MenuManagerProp
               </section>
             ))
           )}
-        </TabsContent>
+          </div>
+        ) : null}
 
-        <TabsContent className="grid gap-2" value="categories">
+        {section === "categories" ? (
+          <div className="grid gap-2">
           {categories.length === 0 ? (
             <EmptyState action={() => openCategoryDrawer(null)} actionLabel="Add category" title="No categories yet" />
           ) : (
@@ -625,9 +619,11 @@ export function MenuManager({ categories, customFields, items }: MenuManagerProp
               </article>
             ))
           )}
-        </TabsContent>
+          </div>
+        ) : null}
 
-        <TabsContent className="grid gap-2" value="fields">
+        {section === "custom-fields" ? (
+          <div className="grid gap-2">
           {customFields.length === 0 ? (
             <EmptyState action={() => openFieldDrawer(null)} actionLabel="Add field" title="No custom fields yet" />
           ) : (
@@ -665,8 +661,9 @@ export function MenuManager({ categories, customFields, items }: MenuManagerProp
               </article>
             ))
           )}
-        </TabsContent>
-      </Tabs>
+          </div>
+        ) : null}
+      </div>
 
       <Drawer
         direction={isDesktop ? "right" : "bottom"}

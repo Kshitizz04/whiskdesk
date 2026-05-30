@@ -5,7 +5,7 @@ import { tenants } from "./tenants";
 export const menuItems = pgTable("menu_items", {
   id: uuid("id").primaryKey().defaultRandom(),
   tenantId: uuid("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
-  categoryId: uuid("category_id").notNull().references(() => menuCategories.id),
+  categoryId: uuid("category_id").notNull().references(() => menuCategories.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
   description: text("description"),
   basePrice: numeric("base_price", { precision: 10, scale: 2 }).notNull(),

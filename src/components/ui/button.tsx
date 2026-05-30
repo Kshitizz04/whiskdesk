@@ -2,11 +2,14 @@ import * as React from "react";
 
 import { cn } from "@/lib/utils";
 
-type ButtonVariant = "default" | "ghost" | "outline" | "secondary";
+type ButtonVariant = "default" | "destructive" | "destructive-outline" | "ghost" | "outline" | "secondary";
 type ButtonSize = "default" | "icon" | "sm";
 
 const variantClasses: Record<ButtonVariant, string> = {
   default: "bg-primary text-primary-foreground shadow-sm hover:bg-primary/90",
+  destructive: "bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90",
+  "destructive-outline":
+    "border border-destructive-border bg-destructive-muted text-destructive shadow-sm hover:bg-destructive-border",
   ghost: "text-foreground hover:bg-muted",
   outline: "border border-border bg-card text-foreground shadow-sm hover:bg-muted",
   secondary: "bg-muted text-foreground hover:bg-border",
@@ -32,7 +35,7 @@ export function Button({
   return (
     <button
       className={cn(
-        "inline-flex items-center justify-center gap-2 rounded-lg text-sm font-semibold transition-colors disabled:pointer-events-none disabled:opacity-50",
+        "inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg text-sm font-semibold transition-colors disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50",
         variantClasses[variant],
         sizeClasses[size],
         className,

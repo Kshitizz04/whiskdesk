@@ -1,0 +1,198 @@
+import "server-only";
+
+import { and, asc, eq } from "drizzle-orm";
+
+import { getCurrentTenantId, getCurrentUser } from "@/lib/auth/session";
+import {
+  db,
+  menuCategories,
+  menuItemCustomFields,
+  menuItemCustomFieldValues,
+  menuItems,
+} from "@/lib/db";
+import { ensureTenantForUser } from "@/lib/tenants/ensure-tenant";
+
+export type MenuCustomFieldType = "text" | "number" | "boolean";
+export type MenuCustomValue = string | number | boolean | null;
+
+export type MenuCategoryDto = {
+  id: string;
+  name: string;
+  sortOrder: number;
+  isActive: boolean;
+  itemCount: number;
+};
+
+export type MenuCustomFieldDto = {
+  id: string;
+  key: string;
+  label: string;
+  fieldType: MenuCustomFieldType;
+  isRequired: boolean;
+  showOnStorefront: boolean;
+  showOnWhatsapp: boolean;
+  sortOrder: number;
+};
+
+export type MenuItemDto = {
+  id: string;
+  categoryId: string;
+  categoryName: string;
+  name: string;
+  description: string | null;
+  basePrice: string;
+  pricingUnit: string;
+  prepTimeMinutes: number | null;
+  imageUrl: string | null;
+  sortOrder: number;
+  isActive: boolean;
+  customValues: Record<string, MenuCustomValue>;
+};
+
+export type MenuManagementData =
+  | {
+      status: "authenticated";
+      categories: MenuCategoryDto[];
+      customFields: MenuCustomFieldDto[];
+      items: MenuItemDto[];
+    }
+  | { status: "unauthenticated" | "missing_tenant"; categories: []; customFields: []; items: [] };
+
+function valueForField(
+  field: MenuCustomFieldDto | undefined,
+  value: {
+    textValue: string | null;
+    numberValue: string | null;
+    booleanValue: boolean | null;
+  },
+): MenuCustomValue {
+  if (!field) {
+    return null;
+  }
+
+  if (field.fieldType === "number") {
+    return value.numberValue === null ? null : Number(value.numberValue);
+  }
+
+  if (field.fieldType === "boolean") {
+    return value.booleanValue;
+  }
+
+  return value.textValue;
+}
+
+export async function getMenuManagementData(): Promise<MenuManagementData> {
+  const user = await getCurrentUser();
+
+  if (!user) {
+    return { status: "unauthenticated", categories: [], customFields: [], items: [] };
+  }
+
+  const tenant = await ensureTenantForUser(user);
+
+  if (!tenant) {
+    return { status: "missing_tenant", categories: [], customFields: [], items: [] };
+  }
+
+  const tenantId = getCurrentTenantId(user);
+  const [categoryRows, customFieldRows, itemRows, customValueRows] = await Promise.all([
+    db
+      .select()
+      .from(menuCategories)
+      .where(eq(menuCategories.tenantId, tenantId))
+      .orderBy(asc(menuCategories.sortOrder), asc(menuCategories.name)),
+    db
+      .select()
+      .from(menuItemCustomFields)
+      .where(eq(menuItemCustomFields.tenantId, tenantId))
+      .orderBy(asc(menuItemCustomFields.sortOrder), asc(menuItemCustomFields.label)),
+    db
+      .select({
+        id: menuItems.id,
+        categoryId: menuItems.categoryId,
+        categoryName: menuCategories.name,
+        name: menuItems.name,
+        description: menuItems.description,
+        basePrice: menuItems.basePrice,
+        pricingUnit: menuItems.pricingUnit,
+        prepTimeMinutes: menuItems.prepTimeMinutes,
+        imageUrl: menuItems.imageUrl,
+        sortOrder: menuItems.sortOrder,
+        isActive: menuItems.isActive,
+      })
+      .from(menuItems)
+      .innerJoin(
+        menuCategories,
+        and(eq(menuItems.categoryId, menuCategories.id), eq(menuCategories.tenantId, tenantId)),
+      )
+      .where(eq(menuItems.tenantId, tenantId))
+      .orderBy(asc(menuCategories.sortOrder), asc(menuItems.sortOrder), asc(menuItems.name)),
+    db
+      .select({
+        menuItemId: menuItemCustomFieldValues.menuItemId,
+        fieldId: menuItemCustomFieldValues.fieldId,
+        textValue: menuItemCustomFieldValues.textValue,
+        numberValue: menuItemCustomFieldValues.numberValue,
+        booleanValue: menuItemCustomFieldValues.booleanValue,
+      })
+      .from(menuItemCustomFieldValues)
+      .where(eq(menuItemCustomFieldValues.tenantId, tenantId)),
+  ]);
+
+  const itemCounts = new Map<string, number>();
+
+  for (const item of itemRows) {
+    itemCounts.set(item.categoryId, (itemCounts.get(item.categoryId) ?? 0) + 1);
+  }
+
+  const customFields: MenuCustomFieldDto[] = customFieldRows.map((field) => ({
+    id: field.id,
+    key: field.key,
+    label: field.label,
+    fieldType: field.fieldType,
+    isRequired: field.isRequired,
+    showOnStorefront: field.showOnStorefront,
+    showOnWhatsapp: field.showOnWhatsapp,
+    sortOrder: field.sortOrder,
+  }));
+  const customFieldsById = new Map(customFields.map((field) => [field.id, field]));
+  const valuesByItemId = new Map<string, Record<string, MenuCustomValue>>();
+
+  for (const value of customValueRows) {
+    const field = customFieldsById.get(value.fieldId);
+
+    if (!field) {
+      continue;
+    }
+
+    const itemValues = valuesByItemId.get(value.menuItemId) ?? {};
+    itemValues[value.fieldId] = valueForField(field, value);
+    valuesByItemId.set(value.menuItemId, itemValues);
+  }
+
+  return {
+    status: "authenticated",
+    categories: categoryRows.map((category) => ({
+      id: category.id,
+      name: category.name,
+      sortOrder: category.sortOrder,
+      isActive: category.isActive,
+      itemCount: itemCounts.get(category.id) ?? 0,
+    })),
+    customFields,
+    items: itemRows.map((item) => ({
+      id: item.id,
+      categoryId: item.categoryId,
+      categoryName: item.categoryName,
+      name: item.name,
+      description: item.description,
+      basePrice: item.basePrice,
+      pricingUnit: item.pricingUnit,
+      prepTimeMinutes: item.prepTimeMinutes,
+      imageUrl: item.imageUrl,
+      sortOrder: item.sortOrder,
+      isActive: item.isActive,
+      customValues: valuesByItemId.get(item.id) ?? {},
+    })),
+  };
+}

@@ -174,6 +174,7 @@ export async function completeMediaUpload(input: CompleteMediaUploadInput) {
       .update(menuItems)
       .set({ imageUrl: publicUrl })
       .where(and(eq(menuItems.tenantId, tenantId), eq(menuItems.id, ownerId)));
+    revalidatePath("/organisation/menu");
   }
 
   return { asset };

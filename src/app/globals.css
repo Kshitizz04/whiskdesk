@@ -12,6 +12,10 @@
   --accent: #05928e;
   --accent-foreground: #ffffff;
   --border: #d7e6e7;
+  --destructive: #b42318;
+  --destructive-foreground: #ffffff;
+  --destructive-muted: #fff1f0;
+  --destructive-border: #fecdca;
 }
 
 @theme inline {
@@ -26,6 +30,10 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-muted: var(--destructive-muted);
+  --color-destructive-border: var(--destructive-border);
 }
 
 * {

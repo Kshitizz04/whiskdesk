@@ -3,6 +3,7 @@
 import { ImageIcon, Loader2, Upload } from "lucide-react";
 import Image from "next/image";
 import { ChangeEvent, useEffect, useId, useRef, useState } from "react";
+import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import type { MediaOwnerType, MediaUsage } from "@/lib/media/types";
@@ -92,6 +93,7 @@ export function ImageUpload({
     try {
       const result = await uploadMutation.mutateAsync({ file, ownerId, ownerType, usage });
       setUploadedUrl(result.asset.publicUrl);
+      toast.success("Image uploaded.");
       setLocalObjectUrl((previousUrl) => {
         if (previousUrl) {
           URL.revokeObjectURL(previousUrl);
@@ -100,7 +102,9 @@ export function ImageUpload({
         return null;
       });
     } catch (uploadError) {
-      setError(uploadError instanceof Error ? uploadError.message : "Image upload failed.");
+      const message = uploadError instanceof Error ? uploadError.message : "Image upload failed.";
+      setError(message);
+      toast.error(message);
       setLocalObjectUrl((previousUrl) => {
         if (previousUrl) {
           URL.revokeObjectURL(previousUrl);

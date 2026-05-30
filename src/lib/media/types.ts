@@ -14,6 +14,13 @@ export type PrepareMediaUploadInput = {
 
 export type CompleteMediaUploadInput = PrepareMediaUploadInput & {
   objectPath: string;
+  cleanupPrevious?: boolean;
+};
+
+export type RemoveMediaImageInput = {
+  ownerType: MediaOwnerType;
+  ownerId?: string;
+  usage: MediaUsage;
 };
 
 export type PreparedMediaUpload = {

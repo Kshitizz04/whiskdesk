@@ -4,6 +4,11 @@ import { tenants } from "./tenants";
 export const mediaTypeEnum = pgEnum("media_type", ["image"]);
 export const mediaOwnerTypeEnum = pgEnum("media_owner_type", ["tenant", "menu_item"]);
 export const mediaUsageEnum = pgEnum("media_usage", ["business_image", "menu_item_image"]);
+export const mediaAssetStatusEnum = pgEnum("media_asset_status", [
+  "active",
+  "pending_delete",
+  "delete_failed",
+]);
 
 export const mediaAssets = pgTable("media_assets", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -17,6 +22,10 @@ export const mediaAssets = pgTable("media_assets", {
   ownerType: mediaOwnerTypeEnum("owner_type").notNull(),
   ownerId: uuid("owner_id").notNull(),
   usage: mediaUsageEnum("usage").notNull(),
+  status: mediaAssetStatusEnum("status").notNull().default("active"),
+  deleteAfter: timestamp("delete_after", { withTimezone: true }),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  deleteError: text("delete_error"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }).enableRLS();
 

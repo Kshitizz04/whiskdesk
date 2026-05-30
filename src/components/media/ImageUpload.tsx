@@ -1,14 +1,15 @@
 "use client";
 
-import { ImageIcon, Loader2, Upload } from "lucide-react";
+import { ImageIcon, Loader2, Trash2, Upload } from "lucide-react";
 import Image from "next/image";
+import { useRouter } from "next/navigation";
 import { ChangeEvent, useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import type { MediaOwnerType, MediaUsage } from "@/lib/media/types";
 import { cn } from "@/lib/utils";
-import { useImageUpload } from "@/queries/use-media-upload";
+import { useImageRemove, useImageUpload } from "@/queries/use-media-upload";
 
 type ImageUploadProps = {
   value: string | null;
@@ -19,6 +20,7 @@ type ImageUploadProps = {
   label?: string;
   helperText?: string;
   disabled?: boolean;
+  cleanupPrevious?: boolean;
   className?: string;
 };
 
@@ -40,6 +42,7 @@ function validateImage(file: File) {
 export function ImageUpload({
   alt,
   className,
+  cleanupPrevious = true,
   disabled = false,
   helperText = "JPG, PNG, WebP, or GIF up to 5 MB.",
   label = "Business image",
@@ -49,13 +52,19 @@ export function ImageUpload({
   value,
 }: ImageUploadProps) {
   const inputId = useId();
+  const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [uploadedUrl, setUploadedUrl] = useState<string | null>(null);
+  const [uploadedImage, setUploadedImage] = useState<{ ownerValue: string | null; url: string } | null>(null);
   const [localObjectUrl, setLocalObjectUrl] = useState<string | null>(null);
+  const [removedValue, setRemovedValue] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const uploadMutation = useImageUpload();
+  const removeMutation = useImageRemove();
   const uploading = uploadMutation.isPending;
-  const previewUrl = localObjectUrl ?? uploadedUrl ?? value;
+  const removing = removeMutation.isPending;
+  const pending = uploading || removing;
+  const optimisticUploadedUrl = uploadedImage?.ownerValue === value ? uploadedImage.url : null;
+  const previewUrl = localObjectUrl ?? optimisticUploadedUrl ?? (removedValue === value ? null : value);
 
   useEffect(() => {
     return () => {
@@ -91,9 +100,17 @@ export function ImageUpload({
     });
 
     try {
-      const result = await uploadMutation.mutateAsync({ file, ownerId, ownerType, usage });
-      setUploadedUrl(result.asset.publicUrl);
+      const result = await uploadMutation.mutateAsync({
+        cleanupPrevious,
+        file,
+        ownerId,
+        ownerType,
+        usage,
+      });
+      setUploadedImage({ ownerValue: value, url: result.asset.publicUrl });
+      setRemovedValue(null);
       toast.success("Image uploaded.");
+      router.refresh();
       setLocalObjectUrl((previousUrl) => {
         if (previousUrl) {
           URL.revokeObjectURL(previousUrl);
@@ -115,6 +132,22 @@ export function ImageUpload({
     }
   }
 
+  async function handleRemoveImage() {
+    setError(null);
+
+    try {
+      await removeMutation.mutateAsync({ ownerId, ownerType, usage });
+      setUploadedImage(null);
+      setRemovedValue(value);
+      toast.success("Image removed.");
+      router.refresh();
+    } catch (removeError) {
+      const message = removeError instanceof Error ? removeError.message : "Image removal failed.";
+      setError(message);
+      toast.error(message);
+    }
+  }
+
   return (
     <div className={cn("grid gap-4 sm:grid-cols-[160px_minmax(0,1fr)] sm:items-center", className)}>
       <div className="relative size-32 overflow-hidden rounded-xl border border-border bg-muted sm:size-40">
@@ -125,7 +158,7 @@ export function ImageUpload({
             <ImageIcon aria-hidden="true" className="size-10" />
           </div>
         )}
-        {uploading ? (
+        {pending ? (
           <div className="absolute inset-0 grid place-items-center bg-background/70">
             <Loader2 aria-hidden="true" className="size-6 animate-spin text-primary" />
           </div>
@@ -140,31 +173,49 @@ export function ImageUpload({
         <input
           accept={ACCEPTED_IMAGE_TYPES.join(",")}
           className="sr-only"
-          disabled={disabled || uploading}
+          disabled={disabled || pending}
           id={inputId}
           onChange={handleFileChange}
           ref={fileInputRef}
           type="file"
         />
-        <Button
-          className="w-fit cursor-pointer"
-          disabled={disabled || uploading}
-          onClick={() => fileInputRef.current?.click()}
-          type="button"
-          variant="outline"
-        >
-          {uploading ? (
-            <>
-              <Loader2 aria-hidden="true" className="size-4 animate-spin" />
-              Uploading
-            </>
-          ) : (
-            <>
-              <Upload aria-hidden="true" className="size-4" />
-              Upload image
-            </>
-          )}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            className="w-fit cursor-pointer"
+            disabled={disabled || pending}
+            onClick={() => fileInputRef.current?.click()}
+            type="button"
+            variant="outline"
+          >
+            {uploading ? (
+              <>
+                <Loader2 aria-hidden="true" className="size-4 animate-spin" />
+                Uploading
+              </>
+            ) : (
+              <>
+                <Upload aria-hidden="true" className="size-4" />
+                Upload image
+              </>
+            )}
+          </Button>
+          {previewUrl ? (
+            <Button
+              className="w-fit"
+              disabled={disabled || pending}
+              onClick={handleRemoveImage}
+              type="button"
+              variant="destructive-outline"
+            >
+              {removing ? (
+                <Loader2 aria-hidden="true" className="size-4 animate-spin" />
+              ) : (
+                <Trash2 aria-hidden="true" className="size-4" />
+              )}
+              Remove image
+            </Button>
+          ) : null}
+        </div>
         {error ? <p className="text-sm font-semibold text-red-600">{error}</p> : null}
       </div>
     </div>

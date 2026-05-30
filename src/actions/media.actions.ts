@@ -11,7 +11,9 @@ import {
   type CompleteMediaUploadInput,
   type PreparedMediaUpload,
   type PrepareMediaUploadInput,
+  type RemoveMediaImageInput,
 } from "@/lib/media/types";
+import { queueMediaAssetDeletionByPublicUrl } from "@/lib/media/cleanup";
 import { createClient } from "@/lib/supabase/server";
 import { ensureTenantForUser } from "@/lib/tenants/ensure-tenant";
 
@@ -23,6 +25,16 @@ const IMAGE_MIME_EXTENSIONS = {
 } as const;
 
 const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024;
+
+function assertMediaOwnerUsage(input: Pick<PrepareMediaUploadInput, "ownerType" | "usage">) {
+  if (input.ownerType === "tenant" && input.usage !== "business_image") {
+    throw new Error("Tenant uploads must use business_image.");
+  }
+
+  if (input.ownerType === "menu_item" && input.usage !== "menu_item_image") {
+    throw new Error("Menu item uploads must use menu_item_image.");
+  }
+}
 
 function assertImageUpload(input: PrepareMediaUploadInput) {
   if (!(input.mimeType in IMAGE_MIME_EXTENSIONS)) {
@@ -37,13 +49,7 @@ function assertImageUpload(input: PrepareMediaUploadInput) {
     throw new Error("Images must be 5 MB or smaller.");
   }
 
-  if (input.ownerType === "tenant" && input.usage !== "business_image") {
-    throw new Error("Tenant uploads must use business_image.");
-  }
-
-  if (input.ownerType === "menu_item" && input.usage !== "menu_item_image") {
-    throw new Error("Menu item uploads must use menu_item_image.");
-  }
+  assertMediaOwnerUsage(input);
 }
 
 function extensionForMimeType(mimeType: string) {
@@ -66,7 +72,10 @@ async function getAuthenticatedTenant() {
   return { tenantId: getCurrentTenantId(user) };
 }
 
-async function resolveOwnerId(input: PrepareMediaUploadInput, tenantId: string) {
+async function resolveOwnerId(
+  input: Pick<PrepareMediaUploadInput, "ownerId" | "ownerType">,
+  tenantId: string,
+) {
   if (input.ownerType === "tenant") {
     return tenantId;
   }
@@ -86,6 +95,52 @@ async function resolveOwnerId(input: PrepareMediaUploadInput, tenantId: string) 
   }
 
   return menuItem.id;
+}
+
+async function getCurrentImageUrl(
+  ownerType: PrepareMediaUploadInput["ownerType"],
+  tenantId: string,
+  ownerId: string,
+) {
+  if (ownerType === "tenant") {
+    const [tenant] = await db
+      .select({ imageUrl: tenants.businessImageUrl })
+      .from(tenants)
+      .where(eq(tenants.id, tenantId))
+      .limit(1);
+
+    if (!tenant) {
+      throw new Error("Tenant profile is missing.");
+    }
+
+    return tenant.imageUrl;
+  }
+
+  const [menuItem] = await db
+    .select({ imageUrl: menuItems.imageUrl })
+    .from(menuItems)
+    .where(and(eq(menuItems.tenantId, tenantId), eq(menuItems.id, ownerId)))
+    .limit(1);
+
+  if (!menuItem) {
+    throw new Error("Menu item was not found for this tenant.");
+  }
+
+  return menuItem.imageUrl;
+}
+
+type CleanupPreviousAssetInput = Pick<PrepareMediaUploadInput, "ownerType" | "usage"> & {
+  tenantId: string;
+  ownerId: string;
+  publicUrl: string | null;
+};
+
+async function cleanupPreviousAsset(input: CleanupPreviousAssetInput) {
+  try {
+    await queueMediaAssetDeletionByPublicUrl(input);
+  } catch (error) {
+    console.error("Failed to queue previous media asset cleanup.", error);
+  }
 }
 
 function createObjectPath(input: PrepareMediaUploadInput, tenantId: string, ownerId: string) {
@@ -141,6 +196,7 @@ export async function completeMediaUpload(input: CompleteMediaUploadInput) {
   const { tenantId } = await getAuthenticatedTenant();
   const ownerId = await resolveOwnerId(input, tenantId);
   assertOwnerObjectPath(input.objectPath, input, tenantId, ownerId);
+  const previousImageUrl = await getCurrentImageUrl(input.ownerType, tenantId, ownerId);
 
   const supabase = await createClient();
   const {
@@ -177,5 +233,47 @@ export async function completeMediaUpload(input: CompleteMediaUploadInput) {
     revalidatePath("/organisation/menu");
   }
 
+  if (input.cleanupPrevious !== false) {
+    await cleanupPreviousAsset({
+      tenantId,
+      ownerType: input.ownerType,
+      ownerId,
+      usage: input.usage,
+      publicUrl: previousImageUrl,
+    });
+  }
+
   return { asset };
+}
+
+export async function removeMediaImage(input: RemoveMediaImageInput) {
+  assertMediaOwnerUsage(input);
+
+  const { tenantId } = await getAuthenticatedTenant();
+  const ownerId = await resolveOwnerId(input, tenantId);
+  const currentImageUrl = await getCurrentImageUrl(input.ownerType, tenantId, ownerId);
+
+  if (input.ownerType === "tenant") {
+    await db
+      .update(tenants)
+      .set({ businessImageUrl: null })
+      .where(eq(tenants.id, tenantId));
+    revalidatePath("/organisation");
+  } else {
+    await db
+      .update(menuItems)
+      .set({ imageUrl: null })
+      .where(and(eq(menuItems.tenantId, tenantId), eq(menuItems.id, ownerId)));
+    revalidatePath("/organisation/menu");
+  }
+
+  await queueMediaAssetDeletionByPublicUrl({
+    tenantId,
+    ownerType: input.ownerType,
+    ownerId,
+    usage: input.usage,
+    publicUrl: currentImageUrl,
+  });
+
+  return { removed: Boolean(currentImageUrl) };
 }

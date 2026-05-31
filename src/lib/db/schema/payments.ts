@@ -44,7 +44,7 @@ export const payments = pgTable(
     provider: text("provider"),
     providerPaymentId: text("provider_payment_id"),
     notes: text("notes"),
-    paidAt: timestamp("paid_at", { withTimezone: true }).notNull().defaultNow(),
+    paidAt: timestamp("paid_at", { withTimezone: true }).defaultNow(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [

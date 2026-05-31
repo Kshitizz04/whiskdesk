@@ -1,4 +1,4 @@
-import { boolean, integer, numeric, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { boolean, integer, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { menuCategories } from "./menu-categories";
 import { tenants } from "./tenants";
 
@@ -8,8 +8,6 @@ export const menuItems = pgTable("menu_items", {
   categoryId: uuid("category_id").notNull().references(() => menuCategories.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
   description: text("description"),
-  basePrice: numeric("base_price", { precision: 10, scale: 2 }).notNull(),
-  pricingUnit: text("pricing_unit").notNull().default("piece"),
   prepTimeMinutes: integer("prep_time_minutes"),
   imageUrl: text("image_url"),
   sortOrder: integer("sort_order").notNull().default(0),

@@ -8,6 +8,7 @@ import {
   menuCategories,
   menuItemCustomFields,
   menuItemCustomFieldValues,
+  menuItemVariants,
   menuItems,
 } from "@/lib/db";
 import { ensureTenantForUser } from "@/lib/tenants/ensure-tenant";
@@ -113,8 +114,8 @@ export async function getMenuManagementData(): Promise<MenuManagementData> {
         categoryName: menuCategories.name,
         name: menuItems.name,
         description: menuItems.description,
-        basePrice: menuItems.basePrice,
-        pricingUnit: menuItems.pricingUnit,
+        basePrice: menuItemVariants.price,
+        pricingUnit: menuItemVariants.pricingUnit,
         prepTimeMinutes: menuItems.prepTimeMinutes,
         imageUrl: menuItems.imageUrl,
         sortOrder: menuItems.sortOrder,
@@ -124,6 +125,14 @@ export async function getMenuManagementData(): Promise<MenuManagementData> {
       .innerJoin(
         menuCategories,
         and(eq(menuItems.categoryId, menuCategories.id), eq(menuCategories.tenantId, tenantId)),
+      )
+      .leftJoin(
+        menuItemVariants,
+        and(
+          eq(menuItemVariants.tenantId, tenantId),
+          eq(menuItemVariants.menuItemId, menuItems.id),
+          eq(menuItemVariants.isDefault, true),
+        ),
       )
       .where(eq(menuItems.tenantId, tenantId))
       .orderBy(asc(menuCategories.sortOrder), asc(menuItems.sortOrder), asc(menuItems.name)),
@@ -186,8 +195,8 @@ export async function getMenuManagementData(): Promise<MenuManagementData> {
       categoryName: item.categoryName,
       name: item.name,
       description: item.description,
-      basePrice: item.basePrice,
-      pricingUnit: item.pricingUnit,
+      basePrice: item.basePrice ?? "0.00",
+      pricingUnit: item.pricingUnit ?? "piece",
       prepTimeMinutes: item.prepTimeMinutes,
       imageUrl: item.imageUrl,
       sortOrder: item.sortOrder,

@@ -11,6 +11,7 @@ import {
   menuCategories,
   menuItemCustomFields,
   menuItemCustomFieldValues,
+  menuItemVariants,
   menuItems,
 } from "@/lib/db";
 import { mediaDeleteAfter } from "@/lib/media/cleanup";
@@ -365,13 +366,21 @@ export async function createMenuItem(input: MenuItemInput) {
         categoryId: data.categoryId,
         name: data.name,
         description: data.description || null,
-        basePrice: toMoneyValue(data.basePrice),
-        pricingUnit: data.pricingUnit,
         prepTimeMinutes: data.prepTimeMinutes,
         sortOrder: data.sortOrder,
         isActive: data.isActive,
       })
       .returning({ id: menuItems.id });
+
+    await tx.insert(menuItemVariants).values({
+      tenantId,
+      menuItemId: createdItem.id,
+      name: "Regular",
+      price: toMoneyValue(data.basePrice),
+      pricingUnit: data.pricingUnit,
+      isDefault: true,
+      isActive: data.isActive,
+    });
 
     if (customValues.length > 0) {
       await tx.insert(menuItemCustomFieldValues).values(
@@ -407,8 +416,6 @@ export async function updateMenuItem(id: string, input: MenuItemInput) {
         categoryId: data.categoryId,
         name: data.name,
         description: data.description || null,
-        basePrice: toMoneyValue(data.basePrice),
-        pricingUnit: data.pricingUnit,
         prepTimeMinutes: data.prepTimeMinutes,
         sortOrder: data.sortOrder,
         isActive: data.isActive,
@@ -419,6 +426,40 @@ export async function updateMenuItem(id: string, input: MenuItemInput) {
 
     if (!updatedItem) {
       throw new Error("Menu item was not found for this tenant.");
+    }
+
+    const [defaultVariant] = await tx
+      .select({ id: menuItemVariants.id })
+      .from(menuItemVariants)
+      .where(
+        and(
+          eq(menuItemVariants.tenantId, tenantId),
+          eq(menuItemVariants.menuItemId, itemId),
+          eq(menuItemVariants.isDefault, true),
+        ),
+      )
+      .limit(1);
+
+    if (defaultVariant) {
+      await tx
+        .update(menuItemVariants)
+        .set({
+          price: toMoneyValue(data.basePrice),
+          pricingUnit: data.pricingUnit,
+          isActive: data.isActive,
+          updatedAt: new Date(),
+        })
+        .where(and(eq(menuItemVariants.tenantId, tenantId), eq(menuItemVariants.id, defaultVariant.id)));
+    } else {
+      await tx.insert(menuItemVariants).values({
+        tenantId,
+        menuItemId: itemId,
+        name: "Regular",
+        price: toMoneyValue(data.basePrice),
+        pricingUnit: data.pricingUnit,
+        isDefault: true,
+        isActive: data.isActive,
+      });
     }
 
     await tx
@@ -460,6 +501,17 @@ export async function setMenuItemActive(id: string, isActive: boolean) {
   if (!item) {
     throw new Error("Menu item was not found for this tenant.");
   }
+
+  await db
+    .update(menuItemVariants)
+    .set({ isActive, updatedAt: new Date() })
+    .where(
+      and(
+        eq(menuItemVariants.tenantId, tenantId),
+        eq(menuItemVariants.menuItemId, itemId),
+        eq(menuItemVariants.isDefault, true),
+      ),
+    );
 
   revalidateMenu();
   return { id: item.id };

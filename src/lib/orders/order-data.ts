@@ -23,6 +23,7 @@ import {
   type OrderSource,
   type OrderStatus,
 } from "@/lib/orders/order-options";
+import { featurePolicies, isTenantFeaturePolicyEnabled } from "@/lib/features/tenant-features";
 import { ensureTenantForUser } from "@/lib/tenants/ensure-tenant";
 
 export type OrderListFilters = {
@@ -120,7 +121,7 @@ export type OrderCreationData =
       slots: OrderSlotOption[];
     }
   | {
-      status: "missing_tenant" | "unauthenticated";
+      status: "feature_disabled" | "missing_tenant" | "unauthenticated";
       customers: [];
       menuCategories: [];
       menuItems: [];
@@ -138,7 +139,7 @@ export type OrderManagementData =
       total: number;
     }
   | {
-      status: "missing_tenant" | "unauthenticated";
+      status: "feature_disabled" | "missing_tenant" | "unauthenticated";
       filters: OrderListFilters;
       orders: [];
       pageCount: 0;
@@ -234,6 +235,10 @@ async function getAuthenticatedTenant() {
 
   if (!tenant) {
     return { status: "missing_tenant" as const, tenantId: null };
+  }
+
+  if (!isTenantFeaturePolicyEnabled(tenant.settings, featurePolicies.orders)) {
+    return { status: "feature_disabled" as const, tenantId: null };
   }
 
   return { status: "authenticated" as const, tenantId: getCurrentTenantId(user) };

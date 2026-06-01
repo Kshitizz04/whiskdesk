@@ -28,7 +28,11 @@ export default async function OrdersPage({ searchParams }: OrdersPageProps) {
       ) : (
         <Empty>
           <EmptyTitle>
-            {data.status === "unauthenticated" ? "Sign in to view orders" : "Tenant profile is missing"}
+            {data.status === "unauthenticated"
+              ? "Sign in to view orders"
+              : data.status === "feature_disabled"
+                ? "Regular orders are disabled for this workspace"
+                : "Tenant profile is missing"}
           </EmptyTitle>
         </Empty>
       )}

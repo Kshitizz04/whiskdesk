@@ -16,6 +16,9 @@ interface TenantState {
     allowDelivery: boolean;
     allowPickup: boolean;
     allowDineIn: boolean;
+    enableRegularOrders: boolean;
+    enableRecurringProducts: boolean;
+    enableSubscriptionPlans: boolean;
     defaultFulfillmentMode: "delivery" | "pickup" | "dine_in";
     timezone: string;
     currency: string;
@@ -33,6 +36,7 @@ interface TenantState {
     wabaConnected: boolean;
     settings: TenantState["settings"];
   }) => void;
+  setSettings: (settings: TenantState["settings"]) => void;
   clearTenant: () => void;
 }
 
@@ -40,6 +44,9 @@ const defaultSettings: TenantState["settings"] = {
   allowDelivery: true,
   allowPickup: true,
   allowDineIn: false,
+  enableRegularOrders: true,
+  enableRecurringProducts: false,
+  enableSubscriptionPlans: false,
   defaultFulfillmentMode: "delivery",
   timezone: "Asia/Kolkata",
   currency: "INR",
@@ -60,6 +67,7 @@ export const useTenantStore = create<TenantState>()(
       wabaConnected: false,
       settings: defaultSettings,
       setTenant: (tenant) => set(tenant),
+      setSettings: (settings) => set({ settings }),
       clearTenant: () =>
         set({
           tenantId: null,

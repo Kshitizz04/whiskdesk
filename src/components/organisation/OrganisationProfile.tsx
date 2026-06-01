@@ -2,6 +2,7 @@ import { BadgeCheck, BadgeX, CalendarClock, PackageCheck } from "lucide-react";
 
 import { getTenantInfo } from "@/actions/tenant.actions";
 import { ImageUpload } from "@/components/media/ImageUpload";
+import { FeatureSettingsForm } from "@/components/organisation/FeatureSettingsForm";
 import {
   Card,
   CardContent,
@@ -103,6 +104,16 @@ export async function OrganisationProfile() {
               </span>
             }
           />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Workspace features</CardTitle>
+          <CardDescription>Choose the workflows this kitchen should see and use.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <FeatureSettingsForm settings={tenant.settings} />
         </CardContent>
       </Card>
     </div>

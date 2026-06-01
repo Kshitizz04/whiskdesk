@@ -16,6 +16,7 @@ import {
   orderItems,
   orders,
 } from "@/lib/db";
+import { assertRegularOrdersEnabled } from "@/lib/features/tenant-feature-access";
 import { ensureTenantForUser } from "@/lib/tenants/ensure-tenant";
 
 const idSchema = z.string().uuid();
@@ -344,6 +345,7 @@ function addressSnapshot(address: TenantAddress | null) {
 }
 
 export async function createOrder(input: CreateOrderInput) {
+  await assertRegularOrdersEnabled();
   const tenantId = await getAuthenticatedTenantId();
   const data = createOrderInputSchema.parse(input);
 
@@ -572,6 +574,7 @@ export async function createOrder(input: CreateOrderInput) {
 }
 
 export async function deleteOrder(id: string) {
+  await assertRegularOrdersEnabled();
   const tenantId = await getAuthenticatedTenantId();
   const orderId = idSchema.parse(id);
 

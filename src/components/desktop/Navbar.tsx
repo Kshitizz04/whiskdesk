@@ -11,7 +11,7 @@ import { SettingsPanel } from "@/components/SettingsPanel";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Drawer, DrawerContent } from "@/components/ui/drawer";
-import { appNavItems } from "@/lib/navigation/app-nav";
+import { filterAppNavItems } from "@/lib/navigation/app-nav";
 import { cn } from "@/lib/utils";
 import { useTenantStore } from "@/store/tenant.store";
 import { useUIStore } from "@/store/ui.store";
@@ -24,7 +24,7 @@ function isActivePath(pathname: string, href: string) {
 export function Navbar() {
   const pathname = usePathname();
   const isDesktop = useIsDesktop();
-  const { businessImageUrl, businessName, email } = useTenantStore();
+  const { businessImageUrl, businessName, email, settings } = useTenantStore();
   const { activeModal, closeModal, openModal } = useUIStore();
 
   const tenantName = businessName ?? "Workspace";
@@ -37,6 +37,7 @@ export function Navbar() {
     .toUpperCase();
   const drawerOpen = activeModal === "notifications" || activeModal === "settings";
   const isNotifications = activeModal === "notifications";
+  const navItems = filterAppNavItems(settings);
 
   return (
     <>
@@ -63,7 +64,7 @@ export function Navbar() {
           </Link>
 
           <nav className="hidden rounded-xl gap-3 p-1 md:flex">
-            {appNavItems.map((item) => (
+            {navItems.map((item) => (
               <Link
                 className={cn(
                   "flex min-h-10 items-center rounded-full px-4 text-sm font-semibold text-muted-foreground transition-colors",

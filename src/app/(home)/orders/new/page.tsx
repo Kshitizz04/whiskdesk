@@ -19,7 +19,11 @@ export default async function NewOrderPage() {
       ) : (
         <Empty>
           <EmptyTitle>
-            {data.status === "unauthenticated" ? "Sign in to create orders" : "Tenant profile is missing"}
+            {data.status === "unauthenticated"
+              ? "Sign in to create orders"
+              : data.status === "feature_disabled"
+                ? "Regular orders are disabled for this workspace"
+                : "Tenant profile is missing"}
           </EmptyTitle>
         </Empty>
       )}

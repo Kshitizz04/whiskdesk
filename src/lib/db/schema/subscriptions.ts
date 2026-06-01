@@ -43,6 +43,11 @@ export const subscriptionPriceModeEnum = pgEnum("subscription_price_mode", [
   "fixed_contract_price",
   "current_menu_price",
 ]);
+export const subscriptionServiceSourceEnum = pgEnum("subscription_service_source", [
+  "plan",
+  "product",
+  "custom",
+]);
 export const subscriptionServiceStatusEnum = pgEnum("subscription_service_status", [
   "scheduled",
   "served",
@@ -147,6 +152,7 @@ export const subscriptions = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     tenantId: uuid("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+    subscriptionNumber: text("subscription_number").notNull(),
     customerId: uuid("customer_id").notNull().references(() => customers.id),
     status: subscriptionStatusEnum("status").notNull().default("active"),
     startDate: date("start_date").notNull(),
@@ -161,6 +167,7 @@ export const subscriptions = pgTable(
   (table) => [
     index("subscriptions_tenant_customer_idx").on(table.tenantId, table.customerId),
     index("subscriptions_tenant_status_idx").on(table.tenantId, table.status),
+    uniqueIndex("subscriptions_tenant_subscription_number_idx").on(table.tenantId, table.subscriptionNumber),
   ],
 ).enableRLS();
 
@@ -170,6 +177,7 @@ export const subscriptionServices = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     tenantId: uuid("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
     subscriptionId: uuid("subscription_id").notNull().references(() => subscriptions.id, { onDelete: "cascade" }),
+    sourceType: subscriptionServiceSourceEnum("source_type").notNull(),
     planId: uuid("plan_id").references(() => subscriptionPlans.id, { onDelete: "set null" }),
     menuItemId: uuid("menu_item_id").references(() => menuItems.id, { onDelete: "set null" }),
     variantId: uuid("variant_id").references(() => menuItemVariants.id, { onDelete: "set null" }),
@@ -205,9 +213,9 @@ export const subscriptionServices = pgTable(
     check(
       "subscription_services_single_source_chk",
       sql`(
-        (${table.planId} is not null and ${table.menuItemId} is null and ${table.customName} is null)
-        or (${table.planId} is null and ${table.menuItemId} is not null and ${table.customName} is null)
-        or (${table.planId} is null and ${table.menuItemId} is null and ${table.customName} is not null)
+        (${table.sourceType} = 'plan' and ${table.planId} is not null and ${table.menuItemId} is null and ${table.variantId} is null and ${table.customName} is null)
+        or (${table.sourceType} = 'product' and ${table.planId} is null and ${table.menuItemId} is not null and ${table.variantId} is not null and ${table.customName} is null)
+        or (${table.sourceType} = 'custom' and ${table.planId} is null and ${table.menuItemId} is null and ${table.variantId} is null and ${table.customName} is not null)
       )`,
     ),
   ],

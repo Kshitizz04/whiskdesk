@@ -1,29 +1,40 @@
-import { Card, CardContent } from "@/components/ui/card";
+import { SubscriptionsFilters } from "@/components/subscriptions/SubscriptionsFilters";
+import { SubscriptionsTable } from "@/components/subscriptions/SubscriptionsTable";
 import { Empty, EmptyTitle } from "@/components/ui/empty";
-import { featurePolicies } from "@/lib/features/tenant-features";
-import { getTenantFeatureAccess } from "@/lib/features/tenant-feature-access";
+import { getSubscriptionManagementData } from "@/lib/subscriptions/subscription-data";
 
-export default async function SubscriptionsPage() {
-  const access = await getTenantFeatureAccess(featurePolicies.subscriptions);
+type SubscriptionsPageProps = {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+};
 
-  if (access.status === "disabled") {
-    return (
-      <section className="mx-auto w-full max-w-3xl px-4 py-5 md:px-8 md:py-8">
-        <Empty>
-          <EmptyTitle>Subscriptions are disabled for this workspace</EmptyTitle>
-        </Empty>
-      </section>
-    );
-  }
+export default async function SubscriptionsPage({ searchParams }: SubscriptionsPageProps) {
+  const data = await getSubscriptionManagementData(await searchParams);
 
   return (
-    <section className="mx-auto w-full max-w-3xl px-4 py-5 md:px-8 md:py-8">
-      <h1 className="text-3xl font-bold tracking-normal">Subscriptions</h1>
-      <Card className="mt-5">
-        <CardContent className="p-5">
-          <p className="text-muted-foreground">Subscription workflows will connect here.</p>
-        </CardContent>
-      </Card>
+    <section className="mx-auto grid w-full max-w-8xl px-4 py-5 md:px-8 md:py-8">
+      {data.status === "authenticated" ? (
+        <div className="grid min-w-0 gap-5 md:grid-cols-[18rem_minmax(0,1fr)] md:items-start">
+          <aside className="sticky top-8 hidden h-[calc(100dvh-12rem)] overflow-hidden rounded-lg border border-border bg-card shadow-sm md:block">
+            <SubscriptionsFilters className="h-full" filters={data.filters} />
+          </aside>
+          <SubscriptionsTable
+            filters={data.filters}
+            pageCount={data.pageCount}
+            subscriptions={data.subscriptions}
+            total={data.total}
+          />
+        </div>
+      ) : (
+        <Empty>
+          <EmptyTitle>
+            {data.status === "unauthenticated"
+              ? "Sign in to view subscriptions"
+              : data.status === "feature_disabled"
+                ? "Subscriptions are disabled for this workspace"
+                : "Tenant profile is missing"}
+          </EmptyTitle>
+        </Empty>
+      )}
     </section>
   );
 }

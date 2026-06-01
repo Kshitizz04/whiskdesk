@@ -663,7 +663,7 @@ export function PaymentsTable({ customers, filters, pageCount, payments, total }
             <DrawerTitle>Filters</DrawerTitle>
             <DrawerDescription>Refine the payments list.</DrawerDescription>
           </DrawerHeader>
-          <DrawerBody className="pt-6">
+          <DrawerBody className="p-0">
             <PaymentsFilters filters={filters} onApplied={() => setFilterDrawerOpen(false)} />
           </DrawerBody>
         </DrawerContent>

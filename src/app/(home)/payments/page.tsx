@@ -11,18 +11,11 @@ export default async function PaymentsPage({ searchParams }: PaymentsPageProps) 
   const data = await getPaymentManagementData(await searchParams);
 
   return (
-    <section className="mx-auto grid w-full max-w-8xl gap-4 px-4 py-5 md:px-8 md:py-8">
-      <div>
-        <h1 className="text-3xl font-bold tracking-normal">Payments</h1>
-        <p className="mt-1 text-sm font-semibold text-muted-foreground">
-          Track customer payments and prepare them for order or subscription allocation.
-        </p>
-      </div>
-
+    <section className="mx-auto grid w-full max-w-8xl px-4 py-5 md:px-8 md:py-8">
       {data.status === "authenticated" ? (
         <div className="grid min-w-0 gap-5 md:grid-cols-[18rem_minmax(0,1fr)] md:items-start">
-          <aside className="hidden rounded-lg border border-border bg-card p-4 shadow-sm md:block">
-            <PaymentsFilters filters={data.filters} />
+          <aside className="sticky top-8 hidden h-[calc(100dvh-12rem)] overflow-hidden rounded-lg border border-border bg-card shadow-sm md:block">
+            <PaymentsFilters className="h-full" filters={data.filters} />
           </aside>
           <PaymentsTable
             customers={data.customers}

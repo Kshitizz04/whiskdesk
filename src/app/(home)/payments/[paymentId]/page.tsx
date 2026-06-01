@@ -1,6 +1,5 @@
 import { notFound } from "next/navigation";
 
-import { MobileRouteOverlay } from "@/components/mobile/MobileRouteOverlay";
 import { getTenantPayment } from "@/lib/payments/payment-data";
 
 type PaymentDetailPageProps = {
@@ -16,10 +15,8 @@ export default async function PaymentDetailPage({ params }: PaymentDetailPagePro
   }
 
   return (
-    <MobileRouteOverlay backHref="/payments" title="Payment details">
-      <section className="mx-auto w-full max-w-3xl md:px-8 md:py-8">
-        <h1 className="hidden text-3xl font-bold tracking-normal md:block">Payment details</h1>
-      </section>
-    </MobileRouteOverlay>
+    <section className="mx-auto w-full max-w-3xl px-4 py-5 md:px-8 md:py-8">
+      <h1 className="text-3xl font-bold tracking-normal">Payment details</h1>
+    </section>
   );
 }

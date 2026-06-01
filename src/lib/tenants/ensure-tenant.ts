@@ -3,7 +3,7 @@ import "server-only";
 import type { User } from "@supabase/supabase-js";
 import { eq } from "drizzle-orm";
 
-import { db, tenants } from "@/lib/db";
+import { db, tenantSettings, tenants } from "@/lib/db";
 import { getCurrentTenantId } from "@/lib/auth/session";
 
 export type TenantInfo = {
@@ -17,6 +17,14 @@ export type TenantInfo = {
   planExpiresAt: string | null;
   orderCountMtd: number;
   wabaConnected: boolean;
+  settings: {
+    allowDelivery: boolean;
+    allowPickup: boolean;
+    allowDineIn: boolean;
+    defaultFulfillmentMode: "delivery" | "pickup" | "dine_in";
+    timezone: string;
+    currency: string;
+  };
 };
 
 export type TenantProfileFallback = {
@@ -50,6 +58,12 @@ type TenantRow = {
   planExpiresAt: Date | null;
   orderCountMtd: number;
   wabaConnectedAt: Date | null;
+  allowDelivery: boolean | null;
+  allowPickup: boolean | null;
+  allowDineIn: boolean | null;
+  defaultFulfillmentMode: "delivery" | "pickup" | "dine_in" | null;
+  timezone: string | null;
+  currency: string | null;
 };
 
 function toTenantInfo(tenant: TenantRow): TenantInfo {
@@ -64,6 +78,14 @@ function toTenantInfo(tenant: TenantRow): TenantInfo {
     planExpiresAt: tenant.planExpiresAt?.toISOString() ?? null,
     orderCountMtd: tenant.orderCountMtd,
     wabaConnected: tenant.wabaConnectedAt !== null,
+    settings: {
+      allowDelivery: tenant.allowDelivery ?? true,
+      allowPickup: tenant.allowPickup ?? true,
+      allowDineIn: tenant.allowDineIn ?? false,
+      defaultFulfillmentMode: tenant.defaultFulfillmentMode ?? "delivery",
+      timezone: tenant.timezone ?? "Asia/Kolkata",
+      currency: tenant.currency ?? "INR",
+    },
   };
 }
 
@@ -94,8 +116,17 @@ function profileFromUser(user: User, fallback?: TenantProfileFallback) {
 
 export async function getTenantById(tenantId: string) {
   const [tenant] = await db
-    .select(tenantSelection)
+    .select({
+      ...tenantSelection,
+      allowDelivery: tenantSettings.allowDelivery,
+      allowPickup: tenantSettings.allowPickup,
+      allowDineIn: tenantSettings.allowDineIn,
+      defaultFulfillmentMode: tenantSettings.defaultFulfillmentMode,
+      timezone: tenantSettings.timezone,
+      currency: tenantSettings.currency,
+    })
     .from(tenants)
+    .leftJoin(tenantSettings, eq(tenantSettings.tenantId, tenants.id))
     .where(eq(tenants.id, tenantId))
     .limit(1);
 

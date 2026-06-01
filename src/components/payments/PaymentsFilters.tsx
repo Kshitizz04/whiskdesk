@@ -109,71 +109,73 @@ export function PaymentsFilters({ className, filters, onApplied }: PaymentsFilte
   }
 
   return (
-    <form className={cn("grid gap-4", className)} onSubmit={applyFilters}>
-      <div>
-        <h2 className="text-lg font-bold tracking-normal text-foreground">Filters</h2>
-        <p className="mt-1 text-sm font-medium text-muted-foreground">Narrow payments by customer, value, and date.</p>
+    <form className={cn("flex h-full min-h-0 flex-col", className)} onSubmit={applyFilters}>
+      <div className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto p-4">
+        <div>
+          <h2 className="text-lg font-bold tracking-normal text-foreground">Filters</h2>
+          <p className="mt-1 text-sm font-medium text-muted-foreground">Narrow payments by customer, value, and date.</p>
+        </div>
+
+        <label className="grid gap-1.5">
+          <FieldLabel>Customer</FieldLabel>
+          <div className="relative">
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+            />
+            <input
+              className={inputClasses("pl-9")}
+              onChange={(event) => setFilterState((state) => ({ ...state, q: event.target.value }))}
+              placeholder="Search by name"
+              value={filterState.q}
+            />
+          </div>
+        </label>
+
+        <label className="grid gap-1.5">
+          <FieldLabel>Status</FieldLabel>
+          <Combobox
+            onValueChange={(status) =>
+              setFilterState((state) => ({ ...state, status: status as PaymentStatus | "all" }))
+            }
+            options={allStatusOptions}
+            value={filterState.status}
+          />
+        </label>
+
+        <label className="grid gap-1.5">
+          <FieldLabel>Method</FieldLabel>
+          <Combobox
+            onValueChange={(method) =>
+              setFilterState((state) => ({ ...state, method: method as PaymentMethod | "all" }))
+            }
+            options={allMethodOptions}
+            value={filterState.method}
+          />
+        </label>
+
+        <label className="grid gap-1.5">
+          <FieldLabel>Amount</FieldLabel>
+          <AmountRangePicker
+            onChange={(value) =>
+              setFilterState((state) => ({ ...state, maxAmount: value.max, minAmount: value.min }))
+            }
+            value={{ max: filterState.maxAmount, min: filterState.minAmount }}
+          />
+        </label>
+
+        <label className="grid gap-1.5">
+          <FieldLabel>Created at</FieldLabel>
+          <DateRangePicker
+            onChange={(value) =>
+              setFilterState((state) => ({ ...state, createdFrom: value.from, createdTo: value.to }))
+            }
+            value={{ from: filterState.createdFrom, to: filterState.createdTo }}
+          />
+        </label>
       </div>
 
-      <label className="grid gap-1.5">
-        <FieldLabel>Customer</FieldLabel>
-        <div className="relative">
-          <Search
-            aria-hidden="true"
-            className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-          />
-          <input
-            className={inputClasses("pl-9")}
-            onChange={(event) => setFilterState((state) => ({ ...state, q: event.target.value }))}
-            placeholder="Search by name"
-            value={filterState.q}
-          />
-        </div>
-      </label>
-
-      <label className="grid gap-1.5">
-        <FieldLabel>Status</FieldLabel>
-        <Combobox
-          onValueChange={(status) =>
-            setFilterState((state) => ({ ...state, status: status as PaymentStatus | "all" }))
-          }
-          options={allStatusOptions}
-          value={filterState.status}
-        />
-      </label>
-
-      <label className="grid gap-1.5">
-        <FieldLabel>Method</FieldLabel>
-        <Combobox
-          onValueChange={(method) =>
-            setFilterState((state) => ({ ...state, method: method as PaymentMethod | "all" }))
-          }
-          options={allMethodOptions}
-          value={filterState.method}
-        />
-      </label>
-
-      <label className="grid gap-1.5">
-        <FieldLabel>Amount</FieldLabel>
-        <AmountRangePicker
-          onChange={(value) =>
-            setFilterState((state) => ({ ...state, maxAmount: value.max, minAmount: value.min }))
-          }
-          value={{ max: filterState.maxAmount, min: filterState.minAmount }}
-        />
-      </label>
-
-      <label className="grid gap-1.5">
-        <FieldLabel>Created at</FieldLabel>
-        <DateRangePicker
-          onChange={(value) =>
-            setFilterState((state) => ({ ...state, createdFrom: value.from, createdTo: value.to }))
-          }
-          value={{ from: filterState.createdFrom, to: filterState.createdTo }}
-        />
-      </label>
-
-      <div className="grid grid-cols-2 gap-2">
+      <div className="sticky bottom-0 grid grid-cols-2 gap-2 border-t border-border bg-card p-4">
         <Button type="submit">
           <Search aria-hidden="true" className="size-4" />
           Apply

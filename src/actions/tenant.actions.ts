@@ -123,6 +123,7 @@ function revalidateTenantPaths() {
   revalidatePath("/organisation");
   revalidatePath("/organisation/profile");
   revalidatePath("/organisation/settings");
+  revalidatePath("/organisation/subscriptions");
 }
 
 export async function updateTenantSettings(

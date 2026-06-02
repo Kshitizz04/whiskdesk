@@ -19,8 +19,10 @@ import {
   organisationMenuNavGroup,
   organisationProfileNavItem,
   organisationSettingsNavItem,
+  organisationSubscriptionPlansNavItem,
 } from "@/lib/navigation/organisation-nav";
 import { cn } from "@/lib/utils";
+import { useTenantStore } from "@/store/tenant.store";
 
 function isActivePath(pathname: string, href: string) {
   if (href === "/organisation/profile") {
@@ -46,13 +48,16 @@ function subLinkClasses(active: boolean) {
 
 export function OrganisationSidebar() {
   const pathname = usePathname();
+  const enableSubscriptionPlans = useTenantStore((state) => state.settings.enableSubscriptionPlans);
   const profileActive = isActivePath(pathname, organisationProfileNavItem.href);
   const settingsActive = isActivePath(pathname, organisationSettingsNavItem.href);
+  const subscriptionPlansActive = isActivePath(pathname, organisationSubscriptionPlansNavItem.href);
   const menuActive = organisationMenuNavGroup.items.some((item) => isActivePath(pathname, item.href));
   const [menuOpen, setMenuOpen] = useState(menuActive);
   const MenuIcon = organisationMenuNavGroup.Icon;
   const ProfileIcon = organisationProfileNavItem.Icon;
   const SettingsIcon = organisationSettingsNavItem.Icon;
+  const SubscriptionPlansIcon = organisationSubscriptionPlansNavItem.Icon;
 
   return (
     <Sidebar className="sticky top-32 self-start">
@@ -76,6 +81,14 @@ export function OrganisationSidebar() {
                 <span>{organisationSettingsNavItem.label}</span>
               </Link>
             </SidebarMenuItem>
+            {enableSubscriptionPlans ? (
+              <SidebarMenuItem>
+                <Link className={menuLinkClasses(subscriptionPlansActive)} href={organisationSubscriptionPlansNavItem.href}>
+                  <SubscriptionPlansIcon aria-hidden="true" className="size-4" />
+                  <span>{organisationSubscriptionPlansNavItem.label}</span>
+                </Link>
+              </SidebarMenuItem>
+            ) : null}
             <SidebarMenuItem>
               <button
                 aria-controls="organisation-menu-sidebar-subnav"

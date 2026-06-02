@@ -1,11 +1,17 @@
+"use client";
+
 import { MobileDirectoryList } from "@/components/mobile/MobileDirectoryList";
 import {
   organisationMenuNavGroup,
   organisationProfileNavItem,
   organisationSettingsNavItem,
+  organisationSubscriptionPlansNavItem,
 } from "@/lib/navigation/organisation-nav";
+import { useTenantStore } from "@/store/tenant.store";
 
 export function OrganisationMobileDirectory() {
+  const enableSubscriptionPlans = useTenantStore((state) => state.settings.enableSubscriptionPlans);
+
   return (
     <div className="grid gap-5 md:hidden">
       <header className="grid gap-1">
@@ -35,6 +41,16 @@ export function OrganisationMobileDirectory() {
             Icon: organisationSettingsNavItem.Icon,
             label: organisationSettingsNavItem.label,
           },
+          ...(enableSubscriptionPlans
+            ? [
+                {
+                  description: "Reusable tiffin and meal plans",
+                  href: organisationSubscriptionPlansNavItem.href,
+                  Icon: organisationSubscriptionPlansNavItem.Icon,
+                  label: organisationSubscriptionPlansNavItem.label,
+                },
+              ]
+            : []),
         ]}
       />
     </div>

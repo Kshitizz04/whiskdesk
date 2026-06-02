@@ -14,6 +14,7 @@ const constraintMessages: Record<string, string> = {
   menu_item_variants_one_default_idx: "A menu item can only have one default variant.",
   menu_categories_tenant_name_idx: "A category with this name already exists.",
   menu_item_custom_fields_tenant_key_idx: "A custom field with this key already exists.",
+  subscription_plans_tenant_name_idx: "A subscription plan with this name already exists.",
   tenants_email_unique: "A workspace with this email already exists.",
   tenants_phone_unique: "A workspace with this phone number already exists.",
 };

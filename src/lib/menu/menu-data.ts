@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 
 import { getCurrentTenantId, getCurrentUser } from "@/lib/auth/session";
 import {
@@ -35,6 +35,15 @@ export type MenuCustomFieldDto = {
   sortOrder: number;
 };
 
+export type MenuItemVariantDto = {
+  id: string;
+  name: string;
+  price: string;
+  pricingUnit: string;
+  sortOrder: number;
+  isDefault: boolean;
+};
+
 export type MenuItemDto = {
   id: string;
   categoryId: string;
@@ -47,6 +56,7 @@ export type MenuItemDto = {
   imageUrl: string | null;
   sortOrder: number;
   isActive: boolean;
+  variants: MenuItemVariantDto[];
   customValues: Record<string, MenuCustomValue>;
 };
 
@@ -96,7 +106,7 @@ export async function getMenuManagementData(): Promise<MenuManagementData> {
   }
 
   const tenantId = getCurrentTenantId(user);
-  const [categoryRows, customFieldRows, itemRows, customValueRows] = await Promise.all([
+  const [categoryRows, customFieldRows, itemRows, customValueRows, variantRows] = await Promise.all([
     db
       .select()
       .from(menuCategories)
@@ -146,6 +156,19 @@ export async function getMenuManagementData(): Promise<MenuManagementData> {
       })
       .from(menuItemCustomFieldValues)
       .where(eq(menuItemCustomFieldValues.tenantId, tenantId)),
+    db
+      .select({
+        id: menuItemVariants.id,
+        menuItemId: menuItemVariants.menuItemId,
+        name: menuItemVariants.name,
+        price: menuItemVariants.price,
+        pricingUnit: menuItemVariants.pricingUnit,
+        sortOrder: menuItemVariants.sortOrder,
+        isDefault: menuItemVariants.isDefault,
+      })
+      .from(menuItemVariants)
+      .where(and(eq(menuItemVariants.tenantId, tenantId), eq(menuItemVariants.isActive, true)))
+      .orderBy(desc(menuItemVariants.isDefault), asc(menuItemVariants.sortOrder), asc(menuItemVariants.name)),
   ]);
 
   const itemCounts = new Map<string, number>();
@@ -166,6 +189,20 @@ export async function getMenuManagementData(): Promise<MenuManagementData> {
   }));
   const customFieldsById = new Map(customFields.map((field) => [field.id, field]));
   const valuesByItemId = new Map<string, Record<string, MenuCustomValue>>();
+  const variantsByItemId = new Map<string, MenuItemVariantDto[]>();
+
+  for (const variant of variantRows) {
+    const itemVariants = variantsByItemId.get(variant.menuItemId) ?? [];
+    itemVariants.push({
+      id: variant.id,
+      name: variant.name,
+      price: variant.price,
+      pricingUnit: variant.pricingUnit,
+      sortOrder: variant.sortOrder,
+      isDefault: variant.isDefault,
+    });
+    variantsByItemId.set(variant.menuItemId, itemVariants);
+  }
 
   for (const value of customValueRows) {
     const field = customFieldsById.get(value.fieldId);
@@ -189,19 +226,25 @@ export async function getMenuManagementData(): Promise<MenuManagementData> {
       itemCount: itemCounts.get(category.id) ?? 0,
     })),
     customFields,
-    items: itemRows.map((item) => ({
-      id: item.id,
-      categoryId: item.categoryId,
-      categoryName: item.categoryName,
-      name: item.name,
-      description: item.description,
-      basePrice: item.basePrice ?? "0.00",
-      pricingUnit: item.pricingUnit ?? "piece",
-      prepTimeMinutes: item.prepTimeMinutes,
-      imageUrl: item.imageUrl,
-      sortOrder: item.sortOrder,
-      isActive: item.isActive,
-      customValues: valuesByItemId.get(item.id) ?? {},
-    })),
+    items: itemRows.map((item) => {
+      const variants = variantsByItemId.get(item.id) ?? [];
+      const defaultVariant = variants.find((variant) => variant.isDefault) ?? variants[0] ?? null;
+
+      return {
+        id: item.id,
+        categoryId: item.categoryId,
+        categoryName: item.categoryName,
+        name: item.name,
+        description: item.description,
+        basePrice: defaultVariant?.price ?? item.basePrice ?? "0.00",
+        pricingUnit: defaultVariant?.pricingUnit ?? item.pricingUnit ?? "piece",
+        prepTimeMinutes: item.prepTimeMinutes,
+        imageUrl: item.imageUrl,
+        sortOrder: item.sortOrder,
+        isActive: item.isActive,
+        variants,
+        customValues: valuesByItemId.get(item.id) ?? {},
+      };
+    }),
   };
 }

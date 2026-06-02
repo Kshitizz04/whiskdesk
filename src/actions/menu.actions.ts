@@ -50,12 +50,37 @@ const customFieldInputSchema = z.object({
   sortOrder: sortOrderSchema,
 });
 
+const menuItemVariantInputSchema = z.object({
+  id: idSchema.optional(),
+  name: z.string().trim().min(1, "Variant name is required.").max(80),
+  price: z.coerce.number().positive("Variant price must be greater than zero.").max(99999999),
+  pricingUnit: z.string().trim().min(1, "Pricing unit is required.").max(40),
+});
+
 const menuItemInputSchema = z.object({
   categoryId: idSchema,
   name: z.string().trim().min(1, "Item name is required.").max(120),
   description: z.string().trim().max(500).nullable(),
-  basePrice: z.coerce.number().positive("Price must be greater than zero.").max(99999999),
-  pricingUnit: z.string().trim().min(1, "Pricing unit is required.").max(40),
+  variants: z
+    .array(menuItemVariantInputSchema)
+    .min(1, "At least one variant is required.")
+    .superRefine((variants, ctx) => {
+      const seenNames = new Set<string>();
+
+      variants.forEach((variant, index) => {
+        const key = variant.name.toLowerCase();
+
+        if (seenNames.has(key)) {
+          ctx.addIssue({
+            code: "custom",
+            message: "Variant names must be unique for an item.",
+            path: [index, "name"],
+          });
+        }
+
+        seenNames.add(key);
+      });
+    }),
   prepTimeMinutes: z.coerce.number().int().min(0).max(1440).nullable(),
   sortOrder: sortOrderSchema,
   isActive: z.boolean(),
@@ -65,6 +90,16 @@ const menuItemInputSchema = z.object({
 export type CategoryInput = z.input<typeof categoryInputSchema>;
 export type CustomFieldInput = z.input<typeof customFieldInputSchema>;
 export type MenuItemInput = z.input<typeof menuItemInputSchema>;
+
+function parseInput<T>(schema: z.ZodType<T>, input: unknown) {
+  const parsed = schema.safeParse(input);
+
+  if (!parsed.success) {
+    throw new Error(parsed.error.issues[0]?.message ?? "Check the details and try again.");
+  }
+
+  return parsed.data;
+}
 
 async function getAuthenticatedTenantId() {
   const user = await getCurrentUser();
@@ -90,6 +125,14 @@ function revalidateMenu() {
 
 function toMoneyValue(value: number) {
   return value.toFixed(2);
+}
+
+function normalizeVariantName(name: string) {
+  return name.toLowerCase();
+}
+
+function placeholderVariantName(id: string, index: number) {
+  return `__inactive_${index}_${id.slice(0, 8)}`;
 }
 
 async function assertTenantCategory(tenantId: string, categoryId: string) {
@@ -211,7 +254,7 @@ function normalizeCustomFieldValues(
 
 export async function createCategory(input: CategoryInput) {
   const tenantId = await getAuthenticatedTenantId();
-  const data = categoryInputSchema.parse(input);
+  const data = parseInput(categoryInputSchema, input);
 
   const [category] = await db
     .insert(menuCategories)
@@ -224,8 +267,8 @@ export async function createCategory(input: CategoryInput) {
 
 export async function updateCategory(id: string, input: CategoryInput) {
   const tenantId = await getAuthenticatedTenantId();
-  const categoryId = idSchema.parse(id);
-  const data = categoryInputSchema.parse(input);
+  const categoryId = parseInput(idSchema, id);
+  const data = parseInput(categoryInputSchema, input);
 
   const [category] = await db
     .update(menuCategories)
@@ -243,7 +286,7 @@ export async function updateCategory(id: string, input: CategoryInput) {
 
 export async function setCategoryActive(id: string, isActive: boolean) {
   const tenantId = await getAuthenticatedTenantId();
-  const categoryId = idSchema.parse(id);
+  const categoryId = parseInput(idSchema, id);
 
   const [category] = await db
     .update(menuCategories)
@@ -265,7 +308,7 @@ export async function deleteCategory(id: string, confirmation: string) {
   }
 
   const tenantId = await getAuthenticatedTenantId();
-  const categoryId = idSchema.parse(id);
+  const categoryId = parseInput(idSchema, id);
 
   const category = await db.transaction(async (tx) => {
     const itemRows = await tx
@@ -297,7 +340,7 @@ export async function deleteCategory(id: string, confirmation: string) {
 
 export async function createCustomField(input: CustomFieldInput) {
   const tenantId = await getAuthenticatedTenantId();
-  const data = customFieldInputSchema.parse(input);
+  const data = parseInput(customFieldInputSchema, input);
 
   const [field] = await db
     .insert(menuItemCustomFields)
@@ -310,8 +353,8 @@ export async function createCustomField(input: CustomFieldInput) {
 
 export async function updateCustomField(id: string, input: CustomFieldInput) {
   const tenantId = await getAuthenticatedTenantId();
-  const fieldId = idSchema.parse(id);
-  const data = customFieldInputSchema.parse(input);
+  const fieldId = parseInput(idSchema, id);
+  const data = parseInput(customFieldInputSchema, input);
   const [existingField] = await db
     .select({ fieldType: menuItemCustomFields.fieldType })
     .from(menuItemCustomFields)
@@ -334,7 +377,7 @@ export async function updateCustomField(id: string, input: CustomFieldInput) {
 
 export async function deleteCustomField(id: string) {
   const tenantId = await getAuthenticatedTenantId();
-  const fieldId = idSchema.parse(id);
+  const fieldId = parseInput(idSchema, id);
 
   const [field] = await db
     .delete(menuItemCustomFields)
@@ -351,7 +394,7 @@ export async function deleteCustomField(id: string) {
 
 export async function createMenuItem(input: MenuItemInput) {
   const tenantId = await getAuthenticatedTenantId();
-  const data = menuItemInputSchema.parse(input);
+  const data = parseInput(menuItemInputSchema, input);
 
   await assertTenantCategory(tenantId, data.categoryId);
 
@@ -372,15 +415,18 @@ export async function createMenuItem(input: MenuItemInput) {
       })
       .returning({ id: menuItems.id });
 
-    await tx.insert(menuItemVariants).values({
-      tenantId,
-      menuItemId: createdItem.id,
-      name: "Regular",
-      price: toMoneyValue(data.basePrice),
-      pricingUnit: data.pricingUnit,
-      isDefault: true,
-      isActive: data.isActive,
-    });
+    await tx.insert(menuItemVariants).values(
+      data.variants.map((variant, index) => ({
+        tenantId,
+        menuItemId: createdItem.id,
+        name: variant.name,
+        price: toMoneyValue(variant.price),
+        pricingUnit: variant.pricingUnit,
+        sortOrder: index,
+        isDefault: index === 0,
+        isActive: true,
+      })),
+    );
 
     if (customValues.length > 0) {
       await tx.insert(menuItemCustomFieldValues).values(
@@ -401,8 +447,8 @@ export async function createMenuItem(input: MenuItemInput) {
 
 export async function updateMenuItem(id: string, input: MenuItemInput) {
   const tenantId = await getAuthenticatedTenantId();
-  const itemId = idSchema.parse(id);
-  const data = menuItemInputSchema.parse(input);
+  const itemId = parseInput(idSchema, id);
+  const data = parseInput(menuItemInputSchema, input);
 
   await assertTenantCategory(tenantId, data.categoryId);
 
@@ -428,38 +474,77 @@ export async function updateMenuItem(id: string, input: MenuItemInput) {
       throw new Error("Menu item was not found for this tenant.");
     }
 
-    const [defaultVariant] = await tx
-      .select({ id: menuItemVariants.id })
+    const existingVariants = await tx
+      .select({ id: menuItemVariants.id, name: menuItemVariants.name })
       .from(menuItemVariants)
-      .where(
-        and(
-          eq(menuItemVariants.tenantId, tenantId),
-          eq(menuItemVariants.menuItemId, itemId),
-          eq(menuItemVariants.isDefault, true),
-        ),
-      )
-      .limit(1);
+      .where(and(eq(menuItemVariants.tenantId, tenantId), eq(menuItemVariants.menuItemId, itemId)));
+    const existingVariantsById = new Map(existingVariants.map((variant) => [variant.id, variant]));
+    const existingVariantsByName = new Map(
+      existingVariants.map((variant) => [normalizeVariantName(variant.name), variant]),
+    );
+    const submittedVariantIds = new Set<string>();
 
-    if (defaultVariant) {
+    for (const variant of data.variants) {
+      if (variant.id && !existingVariantsById.has(variant.id)) {
+        throw new Error("Variant was not found for this menu item.");
+      }
+    }
+
+    await tx
+      .update(menuItemVariants)
+      .set({ isDefault: false, updatedAt: new Date() })
+      .where(and(eq(menuItemVariants.tenantId, tenantId), eq(menuItemVariants.menuItemId, itemId)));
+
+    for (const [index, variant] of existingVariants.entries()) {
       await tx
         .update(menuItemVariants)
-        .set({
-          price: toMoneyValue(data.basePrice),
-          pricingUnit: data.pricingUnit,
-          isActive: data.isActive,
-          updatedAt: new Date(),
-        })
-        .where(and(eq(menuItemVariants.tenantId, tenantId), eq(menuItemVariants.id, defaultVariant.id)));
-    } else {
-      await tx.insert(menuItemVariants).values({
-        tenantId,
-        menuItemId: itemId,
-        name: "Regular",
-        price: toMoneyValue(data.basePrice),
-        pricingUnit: data.pricingUnit,
-        isDefault: true,
-        isActive: data.isActive,
-      });
+        .set({ name: placeholderVariantName(variant.id, index), updatedAt: new Date() })
+        .where(and(eq(menuItemVariants.tenantId, tenantId), eq(menuItemVariants.id, variant.id)));
+    }
+
+    for (const [index, variant] of data.variants.entries()) {
+      const matchingExistingVariant =
+        (variant.id ? existingVariantsById.get(variant.id) : null) ??
+        (!variant.id ? existingVariantsByName.get(normalizeVariantName(variant.name)) : null);
+      const variantValues = {
+        name: variant.name,
+        price: toMoneyValue(variant.price),
+        pricingUnit: variant.pricingUnit,
+        sortOrder: index,
+        isDefault: index === 0,
+        isActive: true,
+        updatedAt: new Date(),
+      };
+
+      if (matchingExistingVariant) {
+        submittedVariantIds.add(matchingExistingVariant.id);
+        await tx
+          .update(menuItemVariants)
+          .set(variantValues)
+          .where(and(eq(menuItemVariants.tenantId, tenantId), eq(menuItemVariants.id, matchingExistingVariant.id)));
+      } else {
+        const [createdVariant] = await tx
+          .insert(menuItemVariants)
+          .values({
+            tenantId,
+            menuItemId: itemId,
+            ...variantValues,
+          })
+          .returning({ id: menuItemVariants.id });
+
+        submittedVariantIds.add(createdVariant.id);
+      }
+    }
+
+    const omittedVariantIds = existingVariants
+      .map((variant) => variant.id)
+      .filter((variantId) => !submittedVariantIds.has(variantId));
+
+    if (omittedVariantIds.length > 0) {
+      await tx
+        .update(menuItemVariants)
+        .set({ isActive: false, isDefault: false, updatedAt: new Date() })
+        .where(and(eq(menuItemVariants.tenantId, tenantId), inArray(menuItemVariants.id, omittedVariantIds)));
     }
 
     await tx
@@ -490,7 +575,7 @@ export async function updateMenuItem(id: string, input: MenuItemInput) {
 
 export async function setMenuItemActive(id: string, isActive: boolean) {
   const tenantId = await getAuthenticatedTenantId();
-  const itemId = idSchema.parse(id);
+  const itemId = parseInput(idSchema, id);
 
   const [item] = await db
     .update(menuItems)
@@ -502,24 +587,13 @@ export async function setMenuItemActive(id: string, isActive: boolean) {
     throw new Error("Menu item was not found for this tenant.");
   }
 
-  await db
-    .update(menuItemVariants)
-    .set({ isActive, updatedAt: new Date() })
-    .where(
-      and(
-        eq(menuItemVariants.tenantId, tenantId),
-        eq(menuItemVariants.menuItemId, itemId),
-        eq(menuItemVariants.isDefault, true),
-      ),
-    );
-
   revalidateMenu();
   return { id: item.id };
 }
 
 export async function deleteMenuItem(id: string) {
   const tenantId = await getAuthenticatedTenantId();
-  const itemId = idSchema.parse(id);
+  const itemId = parseInput(idSchema, id);
 
   const item = await db.transaction(async (tx) => {
     await queueMenuItemImagesForDeletion(tx, tenantId, [itemId]);

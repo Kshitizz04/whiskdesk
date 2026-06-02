@@ -1,6 +1,8 @@
 "use client";
 
 import {
+  ArrowDown,
+  ArrowUp,
   Archive,
   Check,
   Edit3,
@@ -107,12 +109,18 @@ type FieldFormState = {
   sortOrder: string;
 };
 
+type ItemVariantFormState = {
+  id?: string;
+  name: string;
+  price: string;
+  pricingUnit: string;
+};
+
 type ItemFormState = {
   categoryId: string;
   name: string;
   description: string;
-  basePrice: string;
-  pricingUnit: string;
+  variants: ItemVariantFormState[];
   prepTimeMinutes: string;
   sortOrder: string;
   isActive: boolean;
@@ -224,17 +232,34 @@ function fieldFormFrom(field: MenuCustomFieldDto | null): FieldFormState {
   };
 }
 
+function newVariantFormState(): ItemVariantFormState {
+  return {
+    name: "Regular",
+    price: "",
+    pricingUnit: "piece",
+  };
+}
+
 function itemFormFrom(
   item: MenuItemDto | null,
   categories: MenuCategoryDto[],
   customFields: MenuCustomFieldDto[],
 ): ItemFormState {
+  const variants =
+    item && item.variants.length > 0
+      ? item.variants.map((variant) => ({
+          id: variant.id,
+          name: variant.name,
+          price: variant.price,
+          pricingUnit: variant.pricingUnit,
+        }))
+      : [newVariantFormState()];
+
   return {
     categoryId: item?.categoryId ?? categories.find((category) => category.isActive)?.id ?? categories[0]?.id ?? "",
     name: item?.name ?? "",
     description: item?.description ?? "",
-    basePrice: item?.basePrice ?? "",
-    pricingUnit: item?.pricingUnit ?? "piece",
+    variants,
     prepTimeMinutes:
       item?.prepTimeMinutes === null || item?.prepTimeMinutes === undefined
         ? ""
@@ -279,24 +304,14 @@ export function MenuManager({ categories, customFields, items, section }: MenuMa
   const [itemForm, setItemForm] = useState<ItemFormState>(itemFormFrom(null, categories, customFields));
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [confirmText, setConfirmText] = useState("");
-  const [formError, setFormError] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  console.log("filtered items", items)
 
   const categoryOptions = useMemo(
     () => categories.map((category) => ({ label: category.name, value: category.id })),
     [categories],
   );
-  const pricingUnitOptions = useMemo(() => {
-    if (
-      itemForm.pricingUnit &&
-      !basePricingUnitOptions.some((option) => option.value === itemForm.pricingUnit)
-    ) {
-      return [{ label: itemForm.pricingUnit, value: itemForm.pricingUnit }, ...basePricingUnitOptions];
-    }
-
-    return basePricingUnitOptions;
-  }, [itemForm.pricingUnit]);
   const itemsByCategory = useMemo(() => {
     const filteredItems =
       categoryFilter === "all" ? items : items.filter((item) => item.categoryId === categoryFilter);
@@ -315,40 +330,87 @@ export function MenuManager({ categories, customFields, items, section }: MenuMa
     }
 
     setDrawer(null);
-    setFormError(null);
   }
 
   function openCategoryDrawer(category: MenuCategoryDto | null) {
     setCategoryForm(categoryFormFrom(category));
-    setFormError(null);
     setDrawer({ kind: "category", category });
   }
 
   function openFieldDrawer(field: MenuCustomFieldDto | null) {
     setFieldForm(fieldFormFrom(field));
-    setFormError(null);
     setDrawer({ kind: "field", field });
   }
 
   function openItemDrawer(item: MenuItemDto | null) {
     setItemForm(itemFormFrom(item, categories, customFields));
-    setFormError(null);
     setDrawer({ kind: "item", item });
+  }
+
+  function pricingUnitOptionsFor(pricingUnit: string) {
+    if (pricingUnit && !basePricingUnitOptions.some((option) => option.value === pricingUnit)) {
+      return [{ label: pricingUnit, value: pricingUnit }, ...basePricingUnitOptions];
+    }
+
+    return basePricingUnitOptions;
+  }
+
+  function updateVariant(index: number, patch: Partial<ItemVariantFormState>) {
+    setItemForm((form) => ({
+      ...form,
+      variants: form.variants.map((variant, variantIndex) =>
+        variantIndex === index ? { ...variant, ...patch } : variant,
+      ),
+    }));
+  }
+
+  function addVariant() {
+    setItemForm((form) => ({
+      ...form,
+      variants: [...form.variants, newVariantFormState()],
+    }));
+  }
+
+  function removeVariant(index: number) {
+    setItemForm((form) => {
+      if (form.variants.length === 1) {
+        return form;
+      }
+
+      return {
+        ...form,
+        variants: form.variants.filter((_, variantIndex) => variantIndex !== index),
+      };
+    });
+  }
+
+  function moveVariant(index: number, direction: -1 | 1) {
+    setItemForm((form) => {
+      const nextIndex = index + direction;
+
+      if (nextIndex < 0 || nextIndex >= form.variants.length) {
+        return form;
+      }
+
+      const variants = [...form.variants];
+      const currentVariant = variants[index];
+      variants[index] = variants[nextIndex];
+      variants[nextIndex] = currentVariant;
+
+      return { ...form, variants };
+    });
   }
 
   async function submitAction(action: () => Promise<unknown>, successMessage: string) {
     setPending(true);
-    setFormError(null);
 
     try {
       await action();
       router.refresh();
       setDrawer(null);
-      setFormError(null);
       toast.success(successMessage);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Something went wrong.";
-      setFormError(message);
       toast.error(message);
     } finally {
       setPending(false);
@@ -417,8 +479,12 @@ export function MenuManager({ categories, customFields, items, section }: MenuMa
       categoryId: itemForm.categoryId,
       name: itemForm.name,
       description: itemForm.description.trim() ? itemForm.description : null,
-      basePrice: Number(itemForm.basePrice || 0),
-      pricingUnit: itemForm.pricingUnit,
+      variants: itemForm.variants.map((variant) => ({
+        ...(variant.id ? { id: variant.id } : {}),
+        name: variant.name,
+        price: Number(variant.price || 0),
+        pricingUnit: variant.pricingUnit,
+      })),
       prepTimeMinutes: itemForm.prepTimeMinutes === "" ? null : Number(itemForm.prepTimeMinutes),
       sortOrder: Number(itemForm.sortOrder || 0),
       isActive: itemForm.isActive,
@@ -550,6 +616,9 @@ export function MenuManager({ categories, customFields, items, section }: MenuMa
                       <div className="mt-3 flex flex-wrap gap-1.5">
                         {item.prepTimeMinutes !== null ? (
                           <Badge variant="muted">{item.prepTimeMinutes} min</Badge>
+                        ) : null}
+                        {item.variants.length > 1 ? (
+                          <Badge variant="outline">{item.variants.length} variants</Badge>
                         ) : null}
                         {customFields.slice(0, 4).map((field) => {
                           const value = compactValue(field, item);
@@ -703,7 +772,7 @@ export function MenuManager({ categories, customFields, items, section }: MenuMa
                   onChange={(isActive) => setCategoryForm((form) => ({ ...form, isActive }))}
                 />
               </DrawerBody>
-              <FormFooter error={formError} onCancel={closeDrawer} pending={pending} />
+              <FormFooter onCancel={closeDrawer} pending={pending} />
             </form>
           ) : null}
 
@@ -776,7 +845,7 @@ export function MenuManager({ categories, customFields, items, section }: MenuMa
                   onChange={(showOnWhatsapp) => setFieldForm((form) => ({ ...form, showOnWhatsapp }))}
                 />
               </DrawerBody>
-              <FormFooter error={formError} onCancel={closeDrawer} pending={pending} />
+              <FormFooter onCancel={closeDrawer} pending={pending} />
             </form>
           ) : null}
 
@@ -823,27 +892,83 @@ export function MenuManager({ categories, customFields, items, section }: MenuMa
                     value={itemForm.description}
                   />
                 </label>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="grid gap-1.5">
-                    <FieldLabel>Base price</FieldLabel>
-                    <input
-                      className={inputClasses()}
-                      min={0}
-                      onChange={(event) => setItemForm((form) => ({ ...form, basePrice: event.target.value }))}
-                      required
-                      step="0.01"
-                      type="number"
-                      value={itemForm.basePrice}
-                    />
-                  </label>
-                  <label className="grid gap-1.5">
-                    <FieldLabel>Pricing unit</FieldLabel>
-                    <Combobox
-                      onValueChange={(pricingUnit) => setItemForm((form) => ({ ...form, pricingUnit }))}
-                      options={pricingUnitOptions}
-                      value={itemForm.pricingUnit}
-                    />
-                  </label>
+                <div className="grid gap-3 rounded-lg border border-border bg-background p-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <h3 className="text-sm font-bold text-foreground">Variants</h3>
+                    <Button onClick={addVariant} size="sm" type="button" variant="outline">
+                      <Plus aria-hidden="true" className="size-4" />
+                      Add variant
+                    </Button>
+                  </div>
+                  <div className="grid gap-3">
+                    {itemForm.variants.map((variant, index) => (
+                      <div className="grid gap-2 rounded-lg border border-border bg-card p-3" key={variant.id ?? index}>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-bold uppercase text-muted-foreground">
+                              Variant {index + 1}
+                            </span>
+                            {index === 0 ? <Badge variant="muted">Default</Badge> : null}
+                          </div>
+                          <div className="flex gap-1">
+                            <TooltipIconButton
+                              disabled={index === 0}
+                              label="Move variant up"
+                              onClick={() => moveVariant(index, -1)}
+                            >
+                              <ArrowUp aria-hidden="true" className="size-4" />
+                            </TooltipIconButton>
+                            <TooltipIconButton
+                              disabled={index === itemForm.variants.length - 1}
+                              label="Move variant down"
+                              onClick={() => moveVariant(index, 1)}
+                            >
+                              <ArrowDown aria-hidden="true" className="size-4" />
+                            </TooltipIconButton>
+                            <TooltipIconButton
+                              disabled={itemForm.variants.length === 1}
+                              label="Remove variant"
+                              onClick={() => removeVariant(index)}
+                              variant="destructive-outline"
+                            >
+                              <Trash2 aria-hidden="true" className="size-4" />
+                            </TooltipIconButton>
+                          </div>
+                        </div>
+                        <label className="grid gap-1.5">
+                          <FieldLabel>Name</FieldLabel>
+                          <input
+                            className={inputClasses()}
+                            onChange={(event) => updateVariant(index, { name: event.target.value })}
+                            required
+                            value={variant.name}
+                          />
+                        </label>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <label className="grid gap-1.5">
+                            <FieldLabel>Price</FieldLabel>
+                            <input
+                              className={inputClasses()}
+                              min={0}
+                              onChange={(event) => updateVariant(index, { price: event.target.value })}
+                              required
+                              step="0.01"
+                              type="number"
+                              value={variant.price}
+                            />
+                          </label>
+                          <label className="grid gap-1.5">
+                            <FieldLabel>Pricing unit</FieldLabel>
+                            <Combobox
+                              onValueChange={(pricingUnit) => updateVariant(index, { pricingUnit })}
+                              options={pricingUnitOptionsFor(variant.pricingUnit)}
+                              value={variant.pricingUnit}
+                            />
+                          </label>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label className="grid gap-1.5">
@@ -914,7 +1039,7 @@ export function MenuManager({ categories, customFields, items, section }: MenuMa
                   </div>
                 ) : null}
               </DrawerBody>
-              <FormFooter error={formError} onCancel={closeDrawer} pending={pending} />
+              <FormFooter onCancel={closeDrawer} pending={pending} />
             </form>
           ) : null}
         </DrawerContent>
@@ -1009,17 +1134,14 @@ function EmptyState({
 }
 
 function FormFooter({
-  error,
   onCancel,
   pending,
 }: {
-  error: string | null;
   onCancel: () => void;
   pending: boolean;
 }) {
   return (
     <div className="shrink-0 border-t border-border bg-card p-4">
-      {error ? <p className="mb-3 text-sm font-semibold text-destructive">{error}</p> : null}
       <div className="grid grid-cols-2 gap-2">
         <Button disabled={pending} onClick={onCancel} type="button" variant="outline">
           Cancel

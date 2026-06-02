@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { getCurrentTenantId, getCurrentUser } from "@/lib/auth/session";
+import { parseActionInput, withActionErrors } from "@/lib/actions/errors";
 import {
   db,
   mediaAssets,
@@ -90,16 +91,6 @@ const menuItemInputSchema = z.object({
 export type CategoryInput = z.input<typeof categoryInputSchema>;
 export type CustomFieldInput = z.input<typeof customFieldInputSchema>;
 export type MenuItemInput = z.input<typeof menuItemInputSchema>;
-
-function parseInput<T>(schema: z.ZodType<T>, input: unknown) {
-  const parsed = schema.safeParse(input);
-
-  if (!parsed.success) {
-    throw new Error(parsed.error.issues[0]?.message ?? "Check the details and try again.");
-  }
-
-  return parsed.data;
-}
 
 async function getAuthenticatedTenantId() {
   const user = await getCurrentUser();
@@ -252,9 +243,9 @@ function normalizeCustomFieldValues(
   });
 }
 
-export async function createCategory(input: CategoryInput) {
+export const createCategory = withActionErrors(async function createCategory(input: CategoryInput) {
   const tenantId = await getAuthenticatedTenantId();
-  const data = parseInput(categoryInputSchema, input);
+  const data = parseActionInput(categoryInputSchema, input);
 
   const [category] = await db
     .insert(menuCategories)
@@ -263,12 +254,12 @@ export async function createCategory(input: CategoryInput) {
 
   revalidateMenu();
   return { id: category.id };
-}
+});
 
-export async function updateCategory(id: string, input: CategoryInput) {
+export const updateCategory = withActionErrors(async function updateCategory(id: string, input: CategoryInput) {
   const tenantId = await getAuthenticatedTenantId();
-  const categoryId = parseInput(idSchema, id);
-  const data = parseInput(categoryInputSchema, input);
+  const categoryId = parseActionInput(idSchema, id);
+  const data = parseActionInput(categoryInputSchema, input);
 
   const [category] = await db
     .update(menuCategories)
@@ -282,11 +273,11 @@ export async function updateCategory(id: string, input: CategoryInput) {
 
   revalidateMenu();
   return { id: category.id };
-}
+});
 
-export async function setCategoryActive(id: string, isActive: boolean) {
+export const setCategoryActive = withActionErrors(async function setCategoryActive(id: string, isActive: boolean) {
   const tenantId = await getAuthenticatedTenantId();
-  const categoryId = parseInput(idSchema, id);
+  const categoryId = parseActionInput(idSchema, id);
 
   const [category] = await db
     .update(menuCategories)
@@ -300,15 +291,15 @@ export async function setCategoryActive(id: string, isActive: boolean) {
 
   revalidateMenu();
   return { id: category.id };
-}
+});
 
-export async function deleteCategory(id: string, confirmation: string) {
+export const deleteCategory = withActionErrors(async function deleteCategory(id: string, confirmation: string) {
   if (confirmation !== "CONFIRM") {
     throw new Error("Type CONFIRM to delete this category.");
   }
 
   const tenantId = await getAuthenticatedTenantId();
-  const categoryId = parseInput(idSchema, id);
+  const categoryId = parseActionInput(idSchema, id);
 
   const category = await db.transaction(async (tx) => {
     const itemRows = await tx
@@ -336,11 +327,11 @@ export async function deleteCategory(id: string, confirmation: string) {
 
   revalidateMenu();
   return { id: category.id };
-}
+});
 
-export async function createCustomField(input: CustomFieldInput) {
+export const createCustomField = withActionErrors(async function createCustomField(input: CustomFieldInput) {
   const tenantId = await getAuthenticatedTenantId();
-  const data = parseInput(customFieldInputSchema, input);
+  const data = parseActionInput(customFieldInputSchema, input);
 
   const [field] = await db
     .insert(menuItemCustomFields)
@@ -349,12 +340,12 @@ export async function createCustomField(input: CustomFieldInput) {
 
   revalidateMenu();
   return { id: field.id };
-}
+});
 
-export async function updateCustomField(id: string, input: CustomFieldInput) {
+export const updateCustomField = withActionErrors(async function updateCustomField(id: string, input: CustomFieldInput) {
   const tenantId = await getAuthenticatedTenantId();
-  const fieldId = parseInput(idSchema, id);
-  const data = parseInput(customFieldInputSchema, input);
+  const fieldId = parseActionInput(idSchema, id);
+  const data = parseActionInput(customFieldInputSchema, input);
   const [existingField] = await db
     .select({ fieldType: menuItemCustomFields.fieldType })
     .from(menuItemCustomFields)
@@ -373,11 +364,11 @@ export async function updateCustomField(id: string, input: CustomFieldInput) {
 
   revalidateMenu();
   return { id: field.id };
-}
+});
 
-export async function deleteCustomField(id: string) {
+export const deleteCustomField = withActionErrors(async function deleteCustomField(id: string) {
   const tenantId = await getAuthenticatedTenantId();
-  const fieldId = parseInput(idSchema, id);
+  const fieldId = parseActionInput(idSchema, id);
 
   const [field] = await db
     .delete(menuItemCustomFields)
@@ -390,11 +381,11 @@ export async function deleteCustomField(id: string) {
 
   revalidateMenu();
   return { id: field.id };
-}
+});
 
-export async function createMenuItem(input: MenuItemInput) {
+export const createMenuItem = withActionErrors(async function createMenuItem(input: MenuItemInput) {
   const tenantId = await getAuthenticatedTenantId();
-  const data = parseInput(menuItemInputSchema, input);
+  const data = parseActionInput(menuItemInputSchema, input);
 
   await assertTenantCategory(tenantId, data.categoryId);
 
@@ -443,12 +434,12 @@ export async function createMenuItem(input: MenuItemInput) {
 
   revalidateMenu();
   return { id: item.id };
-}
+});
 
-export async function updateMenuItem(id: string, input: MenuItemInput) {
+export const updateMenuItem = withActionErrors(async function updateMenuItem(id: string, input: MenuItemInput) {
   const tenantId = await getAuthenticatedTenantId();
-  const itemId = parseInput(idSchema, id);
-  const data = parseInput(menuItemInputSchema, input);
+  const itemId = parseActionInput(idSchema, id);
+  const data = parseActionInput(menuItemInputSchema, input);
 
   await assertTenantCategory(tenantId, data.categoryId);
 
@@ -571,11 +562,11 @@ export async function updateMenuItem(id: string, input: MenuItemInput) {
 
   revalidateMenu();
   return { id: item.id };
-}
+});
 
-export async function setMenuItemActive(id: string, isActive: boolean) {
+export const setMenuItemActive = withActionErrors(async function setMenuItemActive(id: string, isActive: boolean) {
   const tenantId = await getAuthenticatedTenantId();
-  const itemId = parseInput(idSchema, id);
+  const itemId = parseActionInput(idSchema, id);
 
   const [item] = await db
     .update(menuItems)
@@ -589,11 +580,11 @@ export async function setMenuItemActive(id: string, isActive: boolean) {
 
   revalidateMenu();
   return { id: item.id };
-}
+});
 
-export async function deleteMenuItem(id: string) {
+export const deleteMenuItem = withActionErrors(async function deleteMenuItem(id: string) {
   const tenantId = await getAuthenticatedTenantId();
-  const itemId = parseInput(idSchema, id);
+  const itemId = parseActionInput(idSchema, id);
 
   const item = await db.transaction(async (tx) => {
     await queueMenuItemImagesForDeletion(tx, tenantId, [itemId]);
@@ -612,4 +603,4 @@ export async function deleteMenuItem(id: string) {
 
   revalidateMenu();
   return { id: item.id };
-}
+});

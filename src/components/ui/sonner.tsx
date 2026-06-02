@@ -1,16 +1,32 @@
 "use client";
 
+import type { CSSProperties } from "react";
 import { Toaster as SonnerToaster } from "sonner";
+
+const sonnerTheme = {
+  "--success-bg": "#ecfdf3",
+  "--success-border": "#abefc6",
+  "--success-text": "#067647",
+  "--error-bg": "#fff1f0",
+  "--error-border": "#fecdca",
+  "--error-text": "#b42318",
+  "--info-bg": "#eff8ff",
+  "--info-border": "#b2ddff",
+  "--info-text": "#175cd3",
+} as CSSProperties;
 
 export function Toaster() {
   return (
     <SonnerToaster
       position="top-center"
+      richColors
+      style={sonnerTheme}
+      theme="light"
       toastOptions={{
         classNames: {
-          error: "border-destructive-border bg-destructive-muted text-destructive shadow-lg",
-          success: "border-emerald-200 bg-emerald-50 text-emerald-800 shadow-lg",
-          info: "border-sky-200 bg-sky-50 text-sky-800 shadow-lg",
+          toast: "shadow-lg",
+          title: "font-semibold",
+          description: "text-inherit",
         },
       }}
     />

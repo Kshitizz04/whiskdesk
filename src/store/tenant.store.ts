@@ -12,6 +12,8 @@ interface TenantState {
   planExpiresAt: string | null;
   orderCountMtd: number;
   wabaConnected: boolean;
+  wabaPhoneNumberId: string | null;
+  createdAt: string | null;
   settings: {
     allowDelivery: boolean;
     allowPickup: boolean;
@@ -22,6 +24,10 @@ interface TenantState {
     defaultFulfillmentMode: "delivery" | "pickup" | "dine_in";
     timezone: string;
     currency: string;
+    gstin: string | null;
+    fssaiLicenseNumber: string | null;
+    taxMode: "none" | "gst_regular" | "composition";
+    defaultTaxRate: string | null;
   };
   setTenant: (tenant: {
     tenantId: string;
@@ -34,6 +40,8 @@ interface TenantState {
     planExpiresAt: string | null;
     orderCountMtd: number;
     wabaConnected: boolean;
+    wabaPhoneNumberId: string | null;
+    createdAt: string;
     settings: TenantState["settings"];
   }) => void;
   setSettings: (settings: TenantState["settings"]) => void;
@@ -50,6 +58,10 @@ const defaultSettings: TenantState["settings"] = {
   defaultFulfillmentMode: "delivery",
   timezone: "Asia/Kolkata",
   currency: "INR",
+  gstin: null,
+  fssaiLicenseNumber: null,
+  taxMode: "none",
+  defaultTaxRate: null,
 };
 
 export const useTenantStore = create<TenantState>()(
@@ -65,6 +77,8 @@ export const useTenantStore = create<TenantState>()(
       planExpiresAt: null,
       orderCountMtd: 0,
       wabaConnected: false,
+      wabaPhoneNumberId: null,
+      createdAt: null,
       settings: defaultSettings,
       setTenant: (tenant) => set(tenant),
       setSettings: (settings) => set({ settings }),
@@ -80,6 +94,8 @@ export const useTenantStore = create<TenantState>()(
           planExpiresAt: null,
           orderCountMtd: 0,
           wabaConnected: false,
+          wabaPhoneNumberId: null,
+          createdAt: null,
           settings: defaultSettings,
         }),
     }),

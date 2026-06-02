@@ -2,7 +2,6 @@ import { BadgeCheck, BadgeX, CalendarClock, PackageCheck } from "lucide-react";
 
 import { getTenantInfo } from "@/actions/tenant.actions";
 import { ImageUpload } from "@/components/media/ImageUpload";
-import { FeatureSettingsForm } from "@/components/organisation/FeatureSettingsForm";
 import {
   Card,
   CardContent,
@@ -32,7 +31,7 @@ export async function OrganisationProfile() {
     return (
       <Card>
         <CardHeader>
-          <CardTitle>Your Organisation</CardTitle>
+          <CardTitle>Organisation</CardTitle>
           <CardDescription>Sign in to view organisation details.</CardDescription>
         </CardHeader>
       </Card>
@@ -45,8 +44,8 @@ export async function OrganisationProfile() {
     <div className="grid gap-5">
       <Card>
         <CardHeader>
-          <CardTitle>Your Organisation</CardTitle>
-          <CardDescription>Read-only business details for this workspace.</CardDescription>
+          <CardTitle>Organisation</CardTitle>
+          <CardDescription>Read-only workspace details. The business image can be changed here.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-5">
           <ImageUpload
@@ -75,14 +74,16 @@ export async function OrganisationProfile() {
                 </span>
               }
             />
+            <DetailRow label="WhatsApp phone ID" value={tenant.wabaPhoneNumberId ?? "Not set"} />
+            <DetailRow label="Created" value={formatDate(tenant.createdAt)} />
           </div>
         </CardContent>
       </Card>
 
       <Card>
         <CardHeader>
-          <CardTitle>Plan details</CardTitle>
-          <CardDescription>Subscription management will be added here later.</CardDescription>
+          <CardTitle>Plan</CardTitle>
+          <CardDescription>Current workspace plan and monthly usage.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-3 sm:grid-cols-3">
           <DetailRow label="Current plan" value={formatPlan(tenant.plan)} />
@@ -104,16 +105,6 @@ export async function OrganisationProfile() {
               </span>
             }
           />
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Workspace features</CardTitle>
-          <CardDescription>Choose the workflows this kitchen should see and use.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <FeatureSettingsForm settings={tenant.settings} />
         </CardContent>
       </Card>
     </div>

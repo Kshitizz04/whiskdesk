@@ -10,12 +10,13 @@ const segmentLabels: Record<string, string> = {
   categories: "Categories",
   "custom-fields": "Custom fields",
   items: "Items",
-  menu: "Your Menu",
+  menu: "Menu",
   organisation: "Organisation",
   orders: "Orders",
   payments: "Payments",
-  profile: "Your Organisation",
+  profile: "Organisation",
   "prep-board": "Prep Board",
+  settings: "Settings",
 };
 
 function toLabel(segment: string) {

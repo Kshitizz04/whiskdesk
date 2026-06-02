@@ -17,7 +17,7 @@ export async function MenuSectionPage({ section, title }: MenuSectionPageProps) 
       <OrganisationRouteShell title={title}>
         <Card>
           <CardHeader>
-            <CardTitle>Your Menu</CardTitle>
+            <CardTitle>Menu</CardTitle>
             <CardDescription>Sign in to manage menu items, categories, and custom fields.</CardDescription>
           </CardHeader>
         </Card>

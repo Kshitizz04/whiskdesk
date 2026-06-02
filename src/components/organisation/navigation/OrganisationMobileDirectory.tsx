@@ -2,6 +2,7 @@ import { MobileDirectoryList } from "@/components/mobile/MobileDirectoryList";
 import {
   organisationMenuNavGroup,
   organisationProfileNavItem,
+  organisationSettingsNavItem,
 } from "@/lib/navigation/organisation-nav";
 
 export function OrganisationMobileDirectory() {
@@ -23,10 +24,16 @@ export function OrganisationMobileDirectory() {
         ]}
         items={[
           {
-            description: "Business details and plan",
+            description: "Business details and workspace status",
             href: organisationProfileNavItem.href,
             Icon: organisationProfileNavItem.Icon,
             label: organisationProfileNavItem.label,
+          },
+          {
+            description: "Workflows, tax, and fulfillment",
+            href: organisationSettingsNavItem.href,
+            Icon: organisationSettingsNavItem.Icon,
+            label: organisationSettingsNavItem.label,
           },
         ]}
       />

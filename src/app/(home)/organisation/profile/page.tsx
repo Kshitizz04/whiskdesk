@@ -3,7 +3,7 @@ import { OrganisationRouteShell } from "@/components/organisation/navigation/Org
 
 export default function OrganisationProfilePage() {
   return (
-    <OrganisationRouteShell title="Your Organisation">
+    <OrganisationRouteShell title="Organisation">
       <OrganisationProfile />
     </OrganisationRouteShell>
   );

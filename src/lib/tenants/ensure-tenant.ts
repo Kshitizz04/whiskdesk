@@ -18,6 +18,8 @@ export type TenantInfo = {
   planExpiresAt: string | null;
   orderCountMtd: number;
   wabaConnected: boolean;
+  wabaPhoneNumberId: string | null;
+  createdAt: string;
   settings: {
     allowDelivery: boolean;
     allowPickup: boolean;
@@ -28,6 +30,10 @@ export type TenantInfo = {
     defaultFulfillmentMode: "delivery" | "pickup" | "dine_in";
     timezone: string;
     currency: string;
+    gstin: string | null;
+    fssaiLicenseNumber: string | null;
+    taxMode: "none" | "gst_regular" | "composition";
+    defaultTaxRate: string | null;
   };
 };
 
@@ -48,7 +54,9 @@ const tenantSelection = {
   plan: tenants.plan,
   planExpiresAt: tenants.planExpiresAt,
   orderCountMtd: tenants.orderCountMtd,
+  wabaPhoneNumberId: tenants.wabaPhoneNumberId,
   wabaConnectedAt: tenants.wabaConnectedAt,
+  createdAt: tenants.createdAt,
 };
 
 type TenantRow = {
@@ -61,7 +69,9 @@ type TenantRow = {
   plan: "free" | "pro";
   planExpiresAt: Date | null;
   orderCountMtd: number;
+  wabaPhoneNumberId: string | null;
   wabaConnectedAt: Date | null;
+  createdAt: Date;
   allowDelivery: boolean | null;
   allowPickup: boolean | null;
   allowDineIn: boolean | null;
@@ -71,6 +81,10 @@ type TenantRow = {
   defaultFulfillmentMode: "delivery" | "pickup" | "dine_in" | null;
   timezone: string | null;
   currency: string | null;
+  gstin: string | null;
+  fssaiLicenseNumber: string | null;
+  taxMode: "none" | "gst_regular" | "composition" | null;
+  defaultTaxRate: string | null;
 };
 
 function toTenantInfo(tenant: TenantRow): TenantInfo {
@@ -85,6 +99,8 @@ function toTenantInfo(tenant: TenantRow): TenantInfo {
     planExpiresAt: tenant.planExpiresAt?.toISOString() ?? null,
     orderCountMtd: tenant.orderCountMtd,
     wabaConnected: tenant.wabaConnectedAt !== null,
+    wabaPhoneNumberId: tenant.wabaPhoneNumberId,
+    createdAt: tenant.createdAt.toISOString(),
     settings: {
       allowDelivery: tenant.allowDelivery ?? true,
       allowPickup: tenant.allowPickup ?? true,
@@ -97,6 +113,10 @@ function toTenantInfo(tenant: TenantRow): TenantInfo {
       defaultFulfillmentMode: tenant.defaultFulfillmentMode ?? "delivery",
       timezone: tenant.timezone ?? "Asia/Kolkata",
       currency: tenant.currency ?? "INR",
+      gstin: tenant.gstin,
+      fssaiLicenseNumber: tenant.fssaiLicenseNumber,
+      taxMode: tenant.taxMode ?? "none",
+      defaultTaxRate: tenant.defaultTaxRate,
     },
   };
 }
@@ -139,6 +159,10 @@ export async function getTenantById(tenantId: string) {
       defaultFulfillmentMode: tenantSettings.defaultFulfillmentMode,
       timezone: tenantSettings.timezone,
       currency: tenantSettings.currency,
+      gstin: tenantSettings.gstin,
+      fssaiLicenseNumber: tenantSettings.fssaiLicenseNumber,
+      taxMode: tenantSettings.taxMode,
+      defaultTaxRate: tenantSettings.defaultTaxRate,
     })
     .from(tenants)
     .leftJoin(tenantSettings, eq(tenantSettings.tenantId, tenants.id))

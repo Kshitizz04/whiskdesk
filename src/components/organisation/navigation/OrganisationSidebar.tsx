@@ -18,6 +18,7 @@ import {
 import {
   organisationMenuNavGroup,
   organisationProfileNavItem,
+  organisationSettingsNavItem,
 } from "@/lib/navigation/organisation-nav";
 import { cn } from "@/lib/utils";
 
@@ -46,10 +47,12 @@ function subLinkClasses(active: boolean) {
 export function OrganisationSidebar() {
   const pathname = usePathname();
   const profileActive = isActivePath(pathname, organisationProfileNavItem.href);
+  const settingsActive = isActivePath(pathname, organisationSettingsNavItem.href);
   const menuActive = organisationMenuNavGroup.items.some((item) => isActivePath(pathname, item.href));
   const [menuOpen, setMenuOpen] = useState(menuActive);
   const MenuIcon = organisationMenuNavGroup.Icon;
   const ProfileIcon = organisationProfileNavItem.Icon;
+  const SettingsIcon = organisationSettingsNavItem.Icon;
 
   return (
     <Sidebar className="sticky top-32 self-start">
@@ -65,6 +68,12 @@ export function OrganisationSidebar() {
               <Link className={menuLinkClasses(profileActive)} href="/organisation">
                 <ProfileIcon aria-hidden="true" className="size-4" />
                 <span>{organisationProfileNavItem.label}</span>
+              </Link>
+            </SidebarMenuItem>
+            <SidebarMenuItem>
+              <Link className={menuLinkClasses(settingsActive)} href={organisationSettingsNavItem.href}>
+                <SettingsIcon aria-hidden="true" className="size-4" />
+                <span>{organisationSettingsNavItem.label}</span>
               </Link>
             </SidebarMenuItem>
             <SidebarMenuItem>

@@ -2,6 +2,7 @@ import {
   Building2,
   ListTree,
   PanelsTopLeft,
+  Settings2,
   Tags,
   type LucideIcon,
 } from "lucide-react";
@@ -22,12 +23,18 @@ export type OrganisationNavGroup = {
 
 export const organisationProfileNavItem: OrganisationNavItem = {
   href: "/organisation/profile",
-  label: "Your Organisation",
+  label: "Organisation",
   Icon: Building2,
 };
 
+export const organisationSettingsNavItem: OrganisationNavItem = {
+  href: "/organisation/settings",
+  label: "Settings",
+  Icon: Settings2,
+};
+
 export const organisationMenuNavGroup: OrganisationNavGroup = {
-  label: "Your Menu",
+  label: "Menu",
   Icon: PanelsTopLeft,
   items: [
     { href: "/organisation/menu/items", label: "Items", Icon: ListTree },
@@ -38,6 +45,7 @@ export const organisationMenuNavGroup: OrganisationNavGroup = {
 
 export const organisationNavItems = [
   organisationProfileNavItem,
+  organisationSettingsNavItem,
   ...organisationMenuNavGroup.items,
 ];
 

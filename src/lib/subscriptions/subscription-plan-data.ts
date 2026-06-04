@@ -1,24 +1,25 @@
 import "server-only";
 
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 
 import { getCurrentTenantId, getCurrentUser } from "@/lib/auth/session";
 import {
   db,
-  subscriptionPlanComponents,
   subscriptionPlanDayMenus,
+  subscriptionPlanVariants,
   subscriptionPlans,
+  type SubscriptionPlanOptionGroup,
 } from "@/lib/db";
 import { ensureTenantForUser } from "@/lib/tenants/ensure-tenant";
 
-export type SubscriptionPlanComponentDto = {
+export type SubscriptionPlanVariantDto = {
   id: string;
+  amount: string;
+  isDefault: boolean;
   name: string;
   notes: string | null;
   planId: string;
-  quantity: string | null;
   sortOrder: number;
-  unit: string | null;
 };
 
 export type SubscriptionPlanDayMenuDto = {
@@ -27,20 +28,19 @@ export type SubscriptionPlanDayMenuDto = {
   isPublished: boolean;
   menuText: string;
   planId: string;
-  serviceLabel: string | null;
   sortOrder: number;
   title: string | null;
 };
 
 export type SubscriptionPlanDto = {
   id: string;
-  baseCycleAmount: string | null;
-  components: SubscriptionPlanComponentDto[];
   dayMenus: SubscriptionPlanDayMenuDto[];
   description: string | null;
   isActive: boolean;
   name: string;
+  optionGroups: SubscriptionPlanOptionGroup[];
   sortOrder: number;
+  variants: SubscriptionPlanVariantDto[];
 };
 
 export type SubscriptionPlanManagementData =
@@ -71,14 +71,14 @@ export async function getSubscriptionPlanManagementData(): Promise<SubscriptionP
   }
 
   const tenantId = getCurrentTenantId(user);
-  const [planRows, componentRows, dayMenuRows] = await Promise.all([
+  const [planRows, variantRows, dayMenuRows] = await Promise.all([
     db
       .select({
         id: subscriptionPlans.id,
-        baseCycleAmount: subscriptionPlans.baseCycleAmount,
         description: subscriptionPlans.description,
         isActive: subscriptionPlans.isActive,
         name: subscriptionPlans.name,
+        optionGroups: subscriptionPlans.optionGroups,
         sortOrder: subscriptionPlans.sortOrder,
       })
       .from(subscriptionPlans)
@@ -86,17 +86,17 @@ export async function getSubscriptionPlanManagementData(): Promise<SubscriptionP
       .orderBy(asc(subscriptionPlans.sortOrder), asc(subscriptionPlans.name)),
     db
       .select({
-        id: subscriptionPlanComponents.id,
-        name: subscriptionPlanComponents.name,
-        notes: subscriptionPlanComponents.notes,
-        planId: subscriptionPlanComponents.planId,
-        quantity: subscriptionPlanComponents.quantity,
-        sortOrder: subscriptionPlanComponents.sortOrder,
-        unit: subscriptionPlanComponents.unit,
+        id: subscriptionPlanVariants.id,
+        amount: subscriptionPlanVariants.amount,
+        isDefault: subscriptionPlanVariants.isDefault,
+        name: subscriptionPlanVariants.name,
+        notes: subscriptionPlanVariants.notes,
+        planId: subscriptionPlanVariants.planId,
+        sortOrder: subscriptionPlanVariants.sortOrder,
       })
-      .from(subscriptionPlanComponents)
-      .where(eq(subscriptionPlanComponents.tenantId, tenantId))
-      .orderBy(asc(subscriptionPlanComponents.sortOrder), asc(subscriptionPlanComponents.name)),
+      .from(subscriptionPlanVariants)
+      .where(eq(subscriptionPlanVariants.tenantId, tenantId))
+      .orderBy(desc(subscriptionPlanVariants.isDefault), asc(subscriptionPlanVariants.sortOrder), asc(subscriptionPlanVariants.name)),
     db
       .select({
         id: subscriptionPlanDayMenus.id,
@@ -104,7 +104,6 @@ export async function getSubscriptionPlanManagementData(): Promise<SubscriptionP
         isPublished: subscriptionPlanDayMenus.isPublished,
         menuText: subscriptionPlanDayMenus.menuText,
         planId: subscriptionPlanDayMenus.planId,
-        serviceLabel: subscriptionPlanDayMenus.serviceLabel,
         sortOrder: subscriptionPlanDayMenus.sortOrder,
         title: subscriptionPlanDayMenus.title,
       })
@@ -113,17 +112,17 @@ export async function getSubscriptionPlanManagementData(): Promise<SubscriptionP
       .orderBy(
         asc(subscriptionPlanDayMenus.dayOfWeek),
         asc(subscriptionPlanDayMenus.sortOrder),
-        asc(subscriptionPlanDayMenus.serviceLabel),
+        asc(subscriptionPlanDayMenus.title),
       ),
   ]);
 
-  const componentsByPlanId = new Map<string, SubscriptionPlanComponentDto[]>();
+  const variantsByPlanId = new Map<string, SubscriptionPlanVariantDto[]>();
   const dayMenusByPlanId = new Map<string, SubscriptionPlanDayMenuDto[]>();
 
-  for (const component of componentRows) {
-    const components = componentsByPlanId.get(component.planId) ?? [];
-    components.push(component);
-    componentsByPlanId.set(component.planId, components);
+  for (const variant of variantRows) {
+    const variants = variantsByPlanId.get(variant.planId) ?? [];
+    variants.push(variant);
+    variantsByPlanId.set(variant.planId, variants);
   }
 
   for (const dayMenu of dayMenuRows) {
@@ -136,8 +135,9 @@ export async function getSubscriptionPlanManagementData(): Promise<SubscriptionP
     status: "authenticated",
     plans: planRows.map((plan) => ({
       ...plan,
-      components: componentsByPlanId.get(plan.id) ?? [],
       dayMenus: dayMenusByPlanId.get(plan.id) ?? [],
+      optionGroups: plan.optionGroups ?? [],
+      variants: variantsByPlanId.get(plan.id) ?? [],
     })),
   };
 }
@@ -154,4 +154,24 @@ export async function assertTenantSubscriptionPlan(tenantId: string, planId: str
   }
 
   return plan.id;
+}
+
+export async function assertTenantSubscriptionPlanVariant(tenantId: string, planId: string, variantId: string) {
+  const [variant] = await db
+    .select({ id: subscriptionPlanVariants.id })
+    .from(subscriptionPlanVariants)
+    .where(
+      and(
+        eq(subscriptionPlanVariants.tenantId, tenantId),
+        eq(subscriptionPlanVariants.planId, planId),
+        eq(subscriptionPlanVariants.id, variantId),
+      ),
+    )
+    .limit(1);
+
+  if (!variant) {
+    throw new Error("Plan variant was not found for this tenant.");
+  }
+
+  return variant.id;
 }

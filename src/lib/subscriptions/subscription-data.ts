@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, asc, count, desc, eq, gte, ilike, lte, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, ilike, inArray, lte, or } from "drizzle-orm";
 
 import { getCurrentTenantId, getCurrentUser } from "@/lib/auth/session";
 import {
@@ -11,9 +11,14 @@ import {
   menuCategories,
   menuItems,
   menuItemVariants,
+  subscriptionPlanVariants,
   subscriptionPlans,
+  subscriptionServiceItems,
   subscriptions,
   subscriptionServices,
+  type SubscriptionBillingBreakdownSnapshot,
+  type SubscriptionPlanOptionGroup,
+  type SubscriptionSelectedOptionSnapshot,
 } from "@/lib/db";
 import { featurePolicies, isTenantFeaturePolicyEnabled } from "@/lib/features/tenant-features";
 import { ensureTenantForUser } from "@/lib/tenants/ensure-tenant";
@@ -45,14 +50,15 @@ export type SubscriptionListRow = {
   customerPhone: string;
   status: SubscriptionStatus;
   startDate: string;
-  endDate: string | null;
+  endDate: string;
   billingCycle: SubscriptionBillingCycle;
   priceMode: SubscriptionPriceMode;
-  cycleAmount: string;
-  sourceType: SubscriptionServiceSource | null;
-  serviceName: string | null;
-  frequency: SubscriptionFrequency | null;
-  slotName: string | null;
+  totalAmount: string;
+  effectivePerServiceAmount: string;
+  scheduledServiceCount: number;
+  serviceCount: number;
+  serviceSummary: string | null;
+  sourceSummary: string | null;
   createdAt: Date;
   notes: string | null;
 };
@@ -91,7 +97,16 @@ export type SubscriptionPlanOption = {
   id: string;
   name: string;
   description: string | null;
-  baseCycleAmount: string | null;
+  optionGroups: SubscriptionPlanOptionGroup[];
+  variants: SubscriptionPlanVariantOption[];
+};
+
+export type SubscriptionPlanVariantOption = {
+  id: string;
+  planId: string;
+  name: string;
+  amount: string;
+  isDefault: boolean;
 };
 
 export type SubscriptionMenuCategoryOption = {
@@ -164,25 +179,54 @@ export type SubscriptionDetail =
       customerPhone: string;
       status: SubscriptionStatus;
       startDate: string;
-      endDate: string | null;
+      endDate: string;
       billingCycle: SubscriptionBillingCycle;
       priceMode: SubscriptionPriceMode;
-      cycleAmount: string;
+      perServiceAmount: string;
+      scheduledServiceCount: number;
+      calculatedBaseAmount: string;
+      overriddenBaseAmount: string | null;
+      finalBaseAmount: string;
+      discountAmount: string;
+      discountedBaseAmount: string;
+      taxRateSnapshot: string | null;
+      taxAmount: string;
+      totalAmount: string;
+      effectivePerServiceAmount: string;
+      billingBreakdown: SubscriptionBillingBreakdownSnapshot;
       notes: string | null;
       createdAt: Date;
-      service: {
+      services: {
+        id: string;
         sourceType: SubscriptionServiceSource;
         serviceName: string;
         serviceDescription: string | null;
-        quantity: string;
-        pricingUnit: string;
-        unitPrice: string;
+        planSnapshot: {
+          id: string;
+          name: string;
+          description?: string | null;
+          variantId?: string | null;
+          variantName?: string | null;
+          variantAmount?: string | null;
+        } | null;
         frequency: SubscriptionFrequency;
         daysOfWeek: number[] | null;
         fulfillmentMode: "delivery" | "pickup" | "dine_in";
         slotName: string | null;
         requestedTime: string | null;
-      } | null;
+        selectedOptionsSnapshot: SubscriptionSelectedOptionSnapshot[];
+        items: {
+          id: string;
+          itemName: string;
+          variantName: string | null;
+          quantity: string;
+          pricingUnit: string;
+          unitPrice: string;
+          lineTotal: string;
+          customerNote: string | null;
+          kitchenNote: string | null;
+        }[];
+      }[];
     }
   | null;
 
@@ -353,27 +397,63 @@ export async function getSubscriptionManagementData(
       endDate: subscriptions.endDate,
       billingCycle: subscriptions.billingCycle,
       priceMode: subscriptions.priceMode,
-      cycleAmount: subscriptions.cycleAmount,
-      sourceType: subscriptionServices.sourceType,
-      serviceName: subscriptionServices.serviceName,
-      frequency: subscriptionServices.frequency,
-      slotName: subscriptionServices.slotName,
+      totalAmount: subscriptions.totalAmount,
+      effectivePerServiceAmount: subscriptions.effectivePerServiceAmount,
+      scheduledServiceCount: subscriptions.scheduledServiceCount,
       createdAt: subscriptions.createdAt,
       notes: subscriptions.notes,
     })
     .from(subscriptions)
     .innerJoin(customers, eq(subscriptions.customerId, customers.id))
-    .leftJoin(subscriptionServices, eq(subscriptionServices.subscriptionId, subscriptions.id))
     .where(whereClause)
     .orderBy(desc(subscriptions.createdAt))
     .limit(filters.pageSize)
     .offset(offset);
 
+  const serviceRows =
+    rows.length === 0
+      ? []
+      : await db
+          .select({
+            subscriptionId: subscriptionServices.subscriptionId,
+            sourceType: subscriptionServices.sourceType,
+            serviceName: subscriptionServices.serviceName,
+            slotName: subscriptionServices.slotName,
+          })
+          .from(subscriptionServices)
+          .where(
+            and(
+              eq(subscriptionServices.tenantId, tenantId),
+              inArray(subscriptionServices.subscriptionId, rows.map((row) => row.id)),
+            ),
+          )
+          .orderBy(asc(subscriptionServices.sortOrder), asc(subscriptionServices.serviceName));
+  const servicesBySubscriptionId = new Map<string, typeof serviceRows>();
+
+  for (const service of serviceRows) {
+    const services = servicesBySubscriptionId.get(service.subscriptionId) ?? [];
+    services.push(service);
+    servicesBySubscriptionId.set(service.subscriptionId, services);
+  }
+
   return {
     status: "authenticated",
     filters: { ...filters, page },
     pageCount,
-    subscriptions: rows,
+    subscriptions: rows.map((row) => {
+      const services = servicesBySubscriptionId.get(row.id) ?? [];
+      const sourceTypes = Array.from(new Set(services.map((service) => service.sourceType)));
+
+      return {
+        ...row,
+        serviceCount: services.length,
+        serviceSummary:
+          services.length === 0
+            ? null
+            : services.map((service) => [service.serviceName, service.slotName].filter(Boolean).join(" - ")).join(", "),
+        sourceSummary: sourceTypes.length === 0 ? null : sourceTypes.join(", "),
+      };
+    }),
     total: totalRows,
   };
 }
@@ -398,7 +478,7 @@ export async function getSubscriptionCreationData(): Promise<SubscriptionCreatio
   const tenantId = auth.tenantId;
   const allowPlanSubscriptions = auth.tenant.settings.enableSubscriptionPlans;
   const allowProductSubscriptions = auth.tenant.settings.enableRecurringProducts;
-  const [customerRows, addressRows, planRows, categoryRows, itemRows, variantRows, slots] = await Promise.all([
+  const [customerRows, addressRows, planRows, variantRows, categoryRows, itemRows, menuVariantRows, slots] = await Promise.all([
     db
       .select({
         id: customers.id,
@@ -433,11 +513,29 @@ export async function getSubscriptionCreationData(): Promise<SubscriptionCreatio
         id: subscriptionPlans.id,
         name: subscriptionPlans.name,
         description: subscriptionPlans.description,
-        baseCycleAmount: subscriptionPlans.baseCycleAmount,
+        optionGroups: subscriptionPlans.optionGroups,
       })
       .from(subscriptionPlans)
       .where(and(eq(subscriptionPlans.tenantId, tenantId), eq(subscriptionPlans.isActive, true)))
       .orderBy(asc(subscriptionPlans.sortOrder), asc(subscriptionPlans.name)),
+    db
+      .select({
+        id: subscriptionPlanVariants.id,
+        planId: subscriptionPlanVariants.planId,
+        name: subscriptionPlanVariants.name,
+        amount: subscriptionPlanVariants.amount,
+        isDefault: subscriptionPlanVariants.isDefault,
+      })
+      .from(subscriptionPlanVariants)
+      .innerJoin(subscriptionPlans, eq(subscriptionPlans.id, subscriptionPlanVariants.planId))
+      .where(
+        and(
+          eq(subscriptionPlanVariants.tenantId, tenantId),
+          eq(subscriptionPlans.tenantId, tenantId),
+          eq(subscriptionPlans.isActive, true),
+        ),
+      )
+      .orderBy(desc(subscriptionPlanVariants.isDefault), asc(subscriptionPlanVariants.sortOrder), asc(subscriptionPlanVariants.name)),
     db
       .select({ id: menuCategories.id, name: menuCategories.name })
       .from(menuCategories)
@@ -486,6 +584,7 @@ export async function getSubscriptionCreationData(): Promise<SubscriptionCreatio
   ]);
 
   const addressesByCustomer = new Map<string, SubscriptionAddressOption[]>();
+  const variantsByPlanId = new Map<string, SubscriptionPlanVariantOption[]>();
 
   for (const address of addressRows) {
     const addresses = addressesByCustomer.get(address.customerId) ?? [];
@@ -506,6 +605,12 @@ export async function getSubscriptionCreationData(): Promise<SubscriptionCreatio
     addressesByCustomer.set(address.customerId, addresses);
   }
 
+  for (const variant of variantRows) {
+    const variants = variantsByPlanId.get(variant.planId) ?? [];
+    variants.push(variant);
+    variantsByPlanId.set(variant.planId, variants);
+  }
+
   return {
     status: "authenticated",
     allowPlanSubscriptions,
@@ -519,8 +624,12 @@ export async function getSubscriptionCreationData(): Promise<SubscriptionCreatio
     })),
     menuCategories: categoryRows,
     menuItems: itemRows,
-    menuVariants: variantRows,
-    plans: planRows,
+    menuVariants: menuVariantRows,
+    plans: planRows.map((plan) => ({
+      ...plan,
+      optionGroups: plan.optionGroups ?? [],
+      variants: variantsByPlanId.get(plan.id) ?? [],
+    })),
     slots,
   };
 }
@@ -543,29 +652,77 @@ export async function getTenantSubscription(subscriptionId: string): Promise<Sub
       endDate: subscriptions.endDate,
       billingCycle: subscriptions.billingCycle,
       priceMode: subscriptions.priceMode,
-      cycleAmount: subscriptions.cycleAmount,
+      perServiceAmount: subscriptions.perServiceAmount,
+      scheduledServiceCount: subscriptions.scheduledServiceCount,
+      calculatedBaseAmount: subscriptions.calculatedBaseAmount,
+      overriddenBaseAmount: subscriptions.overriddenBaseAmount,
+      finalBaseAmount: subscriptions.finalBaseAmount,
+      discountAmount: subscriptions.discountAmount,
+      discountedBaseAmount: subscriptions.discountedBaseAmount,
+      taxRateSnapshot: subscriptions.taxRateSnapshot,
+      taxAmount: subscriptions.taxAmount,
+      totalAmount: subscriptions.totalAmount,
+      effectivePerServiceAmount: subscriptions.effectivePerServiceAmount,
+      billingBreakdown: subscriptions.billingBreakdown,
       notes: subscriptions.notes,
       createdAt: subscriptions.createdAt,
-      sourceType: subscriptionServices.sourceType,
-      serviceName: subscriptionServices.serviceName,
-      serviceDescription: subscriptionServices.serviceDescription,
-      quantity: subscriptionServices.quantity,
-      pricingUnit: subscriptionServices.pricingUnit,
-      unitPrice: subscriptionServices.unitPrice,
-      frequency: subscriptionServices.frequency,
-      daysOfWeek: subscriptionServices.daysOfWeek,
-      fulfillmentMode: subscriptionServices.fulfillmentMode,
-      slotName: subscriptionServices.slotName,
-      requestedTime: subscriptionServices.requestedTime,
     })
     .from(subscriptions)
-    .innerJoin(customers, eq(customers.id, subscriptions.customerId))
-    .leftJoin(subscriptionServices, eq(subscriptionServices.subscriptionId, subscriptions.id))
+    .innerJoin(customers, and(eq(customers.tenantId, auth.tenantId), eq(customers.id, subscriptions.customerId)))
     .where(and(eq(subscriptions.tenantId, auth.tenantId), eq(subscriptions.id, subscriptionId)))
     .limit(1);
 
   if (!row) {
     return null;
+  }
+
+  const serviceRows = await db
+    .select({
+      id: subscriptionServices.id,
+      sourceType: subscriptionServices.sourceType,
+      serviceName: subscriptionServices.serviceName,
+      serviceDescription: subscriptionServices.serviceDescription,
+      planSnapshot: subscriptionServices.planSnapshot,
+      frequency: subscriptionServices.frequency,
+      daysOfWeek: subscriptionServices.daysOfWeek,
+      fulfillmentMode: subscriptionServices.fulfillmentMode,
+      slotName: subscriptionServices.slotName,
+      requestedTime: subscriptionServices.requestedTime,
+      selectedOptionsSnapshot: subscriptionServices.selectedOptionsSnapshot,
+    })
+    .from(subscriptionServices)
+    .where(and(eq(subscriptionServices.tenantId, auth.tenantId), eq(subscriptionServices.subscriptionId, row.id)))
+    .orderBy(asc(subscriptionServices.sortOrder), asc(subscriptionServices.serviceName));
+  const itemRows =
+    serviceRows.length === 0
+      ? []
+      : await db
+          .select({
+            id: subscriptionServiceItems.id,
+            subscriptionServiceId: subscriptionServiceItems.subscriptionServiceId,
+            itemName: subscriptionServiceItems.itemName,
+            variantName: subscriptionServiceItems.variantName,
+            quantity: subscriptionServiceItems.quantity,
+            pricingUnit: subscriptionServiceItems.pricingUnit,
+            unitPrice: subscriptionServiceItems.unitPrice,
+            lineTotal: subscriptionServiceItems.lineTotal,
+            customerNote: subscriptionServiceItems.customerNote,
+            kitchenNote: subscriptionServiceItems.kitchenNote,
+          })
+          .from(subscriptionServiceItems)
+          .where(
+            and(
+              eq(subscriptionServiceItems.tenantId, auth.tenantId),
+              inArray(subscriptionServiceItems.subscriptionServiceId, serviceRows.map((service) => service.id)),
+            ),
+          )
+          .orderBy(asc(subscriptionServiceItems.sortOrder), asc(subscriptionServiceItems.itemName));
+  const itemsByServiceId = new Map<string, typeof itemRows>();
+
+  for (const item of itemRows) {
+    const items = itemsByServiceId.get(item.subscriptionServiceId) ?? [];
+    items.push(item);
+    itemsByServiceId.set(item.subscriptionServiceId, items);
   }
 
   return {
@@ -578,23 +735,24 @@ export async function getTenantSubscription(subscriptionId: string): Promise<Sub
     endDate: row.endDate,
     billingCycle: row.billingCycle,
     priceMode: row.priceMode,
-    cycleAmount: row.cycleAmount,
+    perServiceAmount: row.perServiceAmount,
+    scheduledServiceCount: row.scheduledServiceCount,
+    calculatedBaseAmount: row.calculatedBaseAmount,
+    overriddenBaseAmount: row.overriddenBaseAmount,
+    finalBaseAmount: row.finalBaseAmount,
+    discountAmount: row.discountAmount,
+    discountedBaseAmount: row.discountedBaseAmount,
+    taxRateSnapshot: row.taxRateSnapshot,
+    taxAmount: row.taxAmount,
+    totalAmount: row.totalAmount,
+    effectivePerServiceAmount: row.effectivePerServiceAmount,
+    billingBreakdown: row.billingBreakdown,
     notes: row.notes,
     createdAt: row.createdAt,
-    service: row.sourceType
-      ? {
-          sourceType: row.sourceType,
-          serviceName: row.serviceName ?? "Subscription service",
-          serviceDescription: row.serviceDescription,
-          quantity: row.quantity ?? "0",
-          pricingUnit: row.pricingUnit ?? "cycle",
-          unitPrice: row.unitPrice ?? "0",
-          frequency: row.frequency ?? "daily",
-          daysOfWeek: row.daysOfWeek,
-          fulfillmentMode: row.fulfillmentMode ?? "delivery",
-          slotName: row.slotName,
-          requestedTime: row.requestedTime,
-        }
-      : null,
+    services: serviceRows.map((service) => ({
+      ...service,
+      selectedOptionsSnapshot: service.selectedOptionsSnapshot ?? [],
+      items: itemsByServiceId.get(service.id) ?? [],
+    })),
   };
 }

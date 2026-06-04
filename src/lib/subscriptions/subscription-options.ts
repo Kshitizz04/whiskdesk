@@ -22,25 +22,24 @@ export const subscriptionStatusOptions = [
 export const subscriptionBillingCycleOptions = [
   { label: "Weekly", value: "weekly" },
   { label: "Monthly", value: "monthly" },
-  { label: "Custom", value: "custom" },
 ] satisfies { label: string; value: SubscriptionBillingCycle }[];
 
 export const subscriptionPriceModeOptions = [
-  { label: "Fixed contract price", value: "fixed_contract_price" },
-  { label: "Current menu price", value: "current_menu_price" },
+  { label: "Fixed cycle price", value: "fixed_cycle_price" },
+  { label: "Pay per served service", value: "per_served_service" },
 ] satisfies { label: string; value: SubscriptionPriceMode }[];
 
 export const subscriptionFrequencyOptions = [
   { label: "Daily", value: "daily" },
   { label: "Weekly", value: "weekly" },
-  { label: "Custom", value: "custom" },
+  { label: "Monthly", value: "monthly" },
   { label: "Custom days", value: "custom_days" },
 ] satisfies { label: string; value: SubscriptionFrequency }[];
 
 export const subscriptionServiceSourceOptions = [
   { label: "Subscription plan", value: "plan" },
   { label: "Recurring product", value: "product" },
-] satisfies { label: string; value: Exclude<SubscriptionServiceSource, "custom"> }[];
+] satisfies { label: string; value: SubscriptionServiceSource }[];
 
 export function subscriptionStatusLabel(status: SubscriptionStatus) {
   return subscriptionStatusOptions.find((option) => option.value === status)?.label ?? status;
@@ -59,9 +58,5 @@ export function subscriptionFrequencyLabel(frequency: SubscriptionFrequency) {
 }
 
 export function subscriptionServiceSourceLabel(source: SubscriptionServiceSource) {
-  if (source === "custom") {
-    return "Custom";
-  }
-
   return subscriptionServiceSourceOptions.find((option) => option.value === source)?.label ?? source;
 }

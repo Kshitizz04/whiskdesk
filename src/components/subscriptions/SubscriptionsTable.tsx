@@ -48,7 +48,7 @@ import useIsDesktop from "@/hooks/useIsDesktop";
 import type { SubscriptionListFilters, SubscriptionListRow } from "@/lib/subscriptions/subscription-data";
 import {
   subscriptionBillingCycleLabel,
-  subscriptionFrequencyLabel,
+  subscriptionPriceModeLabel,
   subscriptionServiceSourceLabel,
   subscriptionStatusLabel,
   type SubscriptionStatus,
@@ -220,11 +220,10 @@ function CellContent({ column, subscription }: { column: ColumnKey; subscription
   if (column === "service") {
     return (
       <div className="min-w-0">
-        <p className="truncate font-semibold text-foreground">{subscription.serviceName ?? "No service"}</p>
-        {subscription.frequency ? (
+        <p className="truncate font-semibold text-foreground">{subscription.serviceSummary ?? "No service"}</p>
+        {subscription.serviceCount > 0 ? (
           <p className="mt-0.5 truncate text-xs font-semibold text-muted-foreground">
-            {subscriptionFrequencyLabel(subscription.frequency)}
-            {subscription.slotName ? ` · ${subscription.slotName}` : ""}
+            {subscription.serviceCount} service{subscription.serviceCount === 1 ? "" : "s"}
           </p>
         ) : null}
       </div>
@@ -232,8 +231,8 @@ function CellContent({ column, subscription }: { column: ColumnKey; subscription
   }
 
   if (column === "source") {
-    return subscription.sourceType ? (
-      <span className="font-semibold text-foreground">{subscriptionServiceSourceLabel(subscription.sourceType)}</span>
+    return subscription.sourceSummary ? (
+      <span className="font-semibold text-foreground">{sourceSummaryLabel(subscription.sourceSummary)}</span>
     ) : (
       <span className="text-muted-foreground">-</span>
     );
@@ -246,9 +245,13 @@ function CellContent({ column, subscription }: { column: ColumnKey; subscription
   if (column === "billing") {
     return (
       <div className="min-w-0">
-        <p className="font-bold text-foreground">{formatINR(subscription.cycleAmount)}</p>
+        <p className="font-bold text-foreground">{formatINR(subscription.totalAmount)}</p>
         <p className="mt-0.5 text-xs font-semibold text-muted-foreground">
-          {subscriptionBillingCycleLabel(subscription.billingCycle)}
+          {subscriptionBillingCycleLabel(subscription.billingCycle)} - {subscriptionPriceModeLabel(subscription.priceMode)}
+        </p>
+        <p className="mt-0.5 text-xs font-semibold text-muted-foreground">
+          {subscription.scheduledServiceCount} service{subscription.scheduledServiceCount === 1 ? "" : "s"} at{" "}
+          {formatINR(subscription.effectivePerServiceAmount)}
         </p>
       </div>
     );
@@ -258,7 +261,7 @@ function CellContent({ column, subscription }: { column: ColumnKey; subscription
     return (
       <div className="min-w-0">
         <p className="font-semibold text-foreground">{formatDate(subscription.startDate)}</p>
-        {subscription.endDate ? <p className="mt-0.5 text-xs font-semibold text-muted-foreground">Ends {formatDate(subscription.endDate)}</p> : null}
+        <p className="mt-0.5 text-xs font-semibold text-muted-foreground">Ends {formatDate(subscription.endDate)}</p>
       </div>
     );
   }
@@ -272,6 +275,15 @@ function CellContent({ column, subscription }: { column: ColumnKey; subscription
   ) : (
     <span className="text-muted-foreground">-</span>
   );
+}
+
+function sourceSummaryLabel(sourceSummary: string) {
+  return sourceSummary
+    .split(",")
+    .map((source) => source.trim())
+    .filter(Boolean)
+    .map((source) => subscriptionServiceSourceLabel(source as "plan" | "product"))
+    .join(", ");
 }
 
 export function SubscriptionsTable({ filters, pageCount, subscriptions, total }: SubscriptionsTableProps) {

@@ -33,7 +33,7 @@ export async function getTenantFeatureAccess(
   return { status: "enabled", tenantId };
 }
 
-export async function assertTenantFeatureAccess(policy: TenantFeaturePolicy, message: string) {
+export async function assertTenantFeatureAccess(policy: TenantFeaturePolicy, message: string): Promise<string> {
   const access = await getTenantFeatureAccess(policy);
 
   if (access.status === "unauthenticated") {
@@ -48,7 +48,11 @@ export async function assertTenantFeatureAccess(policy: TenantFeaturePolicy, mes
     throw new Error(message);
   }
 
-  return access.tenantId;
+  if (access.status === "enabled") {
+    return access.tenantId;
+  }
+
+  throw new Error(message);
 }
 
 export async function assertRegularOrdersEnabled() {

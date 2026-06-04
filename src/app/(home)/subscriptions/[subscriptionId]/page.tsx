@@ -69,10 +69,19 @@ export default async function SubscriptionDetailPage({ params }: SubscriptionDet
           <DetailRow label="Customer" value={`${subscription.customerName} (${subscription.customerPhone})`} />
           <DetailRow label="Status" value={subscriptionStatusLabel(subscription.status)} />
           <DetailRow label="Start date" value={formatDate(subscription.startDate)} />
-          <DetailRow label="End date" value={subscription.endDate ? formatDate(subscription.endDate) : "No end date"} />
+          <DetailRow label="End date" value={formatDate(subscription.endDate)} />
           <DetailRow label="Billing cycle" value={subscriptionBillingCycleLabel(subscription.billingCycle)} />
-          <DetailRow label="Cycle amount" value={formatINR(subscription.cycleAmount)} />
           <DetailRow label="Price mode" value={subscriptionPriceModeLabel(subscription.priceMode)} />
+          <DetailRow label="Per-service base" value={formatINR(subscription.perServiceAmount)} />
+          <DetailRow label="Scheduled services" value={subscription.scheduledServiceCount} />
+          <DetailRow label="Calculated base" value={formatINR(subscription.calculatedBaseAmount)} />
+          <DetailRow label="Base override" value={subscription.overriddenBaseAmount ? formatINR(subscription.overriddenBaseAmount) : "-"} />
+          <DetailRow label="Final base" value={formatINR(subscription.finalBaseAmount)} />
+          <DetailRow label="Discount" value={formatINR(subscription.discountAmount)} />
+          <DetailRow label="Discounted base" value={formatINR(subscription.discountedBaseAmount)} />
+          <DetailRow label="Tax" value={`${formatINR(subscription.taxAmount)} (${subscription.taxRateSnapshot ?? "0.00"}%)`} />
+          <DetailRow label="Total" value={formatINR(subscription.totalAmount)} />
+          <DetailRow label="Effective per service" value={formatINR(subscription.effectivePerServiceAmount)} />
           <DetailRow label="Created" value={formatDate(subscription.createdAt)} />
           <DetailRow label="Notes" value={subscription.notes || "-"} />
         </CardContent>
@@ -80,22 +89,68 @@ export default async function SubscriptionDetailPage({ params }: SubscriptionDet
 
       <Card>
         <CardHeader>
-          <CardTitle>Service</CardTitle>
-          <CardDescription>First recurring service attached to this subscription.</CardDescription>
+          <CardTitle>Services</CardTitle>
+          <CardDescription>Recurring services attached to this subscription.</CardDescription>
         </CardHeader>
-        <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {subscription.service ? (
-            <>
-              <DetailRow label="Source" value={subscriptionServiceSourceLabel(subscription.service.sourceType)} />
-              <DetailRow label="Service" value={subscription.service.serviceName} />
-              <DetailRow label="Frequency" value={subscriptionFrequencyLabel(subscription.service.frequency)} />
-              <DetailRow label="Quantity" value={`${subscription.service.quantity} ${subscription.service.pricingUnit}`} />
-              <DetailRow label="Unit price" value={formatINR(subscription.service.unitPrice)} />
-              <DetailRow label="Fulfillment" value={subscription.service.fulfillmentMode} />
-              <DetailRow label="Slot" value={subscription.service.slotName || "-"} />
-              <DetailRow label="Requested time" value={subscription.service.requestedTime || "-"} />
-              <DetailRow label="Description" value={subscription.service.serviceDescription || "-"} />
-            </>
+        <CardContent className="grid gap-3">
+          {subscription.services.length > 0 ? (
+            subscription.services.map((service) => (
+              <article className="grid gap-3 rounded-lg border border-border bg-background p-4" key={service.id}>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-base font-bold text-foreground">{service.serviceName}</h3>
+                  <span className="rounded-md bg-muted px-2 py-1 text-xs font-bold text-muted-foreground">
+                    {subscriptionServiceSourceLabel(service.sourceType)}
+                  </span>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <DetailRow label="Frequency" value={subscriptionFrequencyLabel(service.frequency)} />
+                  {service.planSnapshot?.variantName ? (
+                    <DetailRow
+                      label="Plan variant"
+                      value={`${service.planSnapshot.variantName} - ${formatINR(service.planSnapshot.variantAmount ?? "0")}`}
+                    />
+                  ) : null}
+                  <DetailRow label="Fulfillment" value={service.fulfillmentMode} />
+                  <DetailRow label="Slot" value={service.slotName || "-"} />
+                  <DetailRow label="Requested time" value={service.requestedTime || "-"} />
+                  <DetailRow label="Description" value={service.serviceDescription || "-"} />
+                </div>
+                {service.selectedOptionsSnapshot.length > 0 ? (
+                  <div className="grid gap-2">
+                    <p className="text-sm font-bold text-foreground">Selected options</p>
+                    <div className="flex flex-wrap gap-2">
+                      {service.selectedOptionsSnapshot.map((option) => (
+                        <span
+                          className="rounded-md border border-border bg-card px-2 py-1 text-xs font-bold text-muted-foreground"
+                          key={`${option.groupId}-${option.choiceId}`}
+                        >
+                          {option.groupName}: {option.choiceLabel}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+                {service.items.length > 0 ? (
+                  <div className="grid gap-2">
+                    <p className="text-sm font-bold text-foreground">Recurring items</p>
+                    {service.items.map((item) => (
+                      <div className="rounded-lg border border-border bg-card p-3" key={item.id}>
+                        <p className="text-sm font-bold text-foreground">
+                          {item.itemName}
+                          {item.variantName ? ` - ${item.variantName}` : ""}
+                        </p>
+                        <p className="mt-1 text-xs font-semibold text-muted-foreground">
+                          {item.quantity} {item.pricingUnit} - {formatINR(item.lineTotal)}
+                        </p>
+                        {item.kitchenNote ? (
+                          <p className="mt-1 text-xs font-semibold text-muted-foreground">{item.kitchenNote}</p>
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </article>
+            ))
           ) : (
             <DetailRow label="Service" value="No service attached" />
           )}

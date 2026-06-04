@@ -1,6 +1,6 @@
 "use server";
 
-import { and, count, eq, ilike } from "drizzle-orm";
+import { and, count, eq, ilike, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
@@ -15,17 +15,29 @@ import {
   menuItemVariants,
   paymentAllocations,
   subscriptionCharges,
+  subscriptionPlanVariants,
   subscriptionPlans,
   subscriptions,
+  subscriptionServiceItems,
   subscriptionServices,
+  type SubscriptionAddressSnapshot,
+  type SubscriptionPlanOptionGroup,
+  type SubscriptionSelectedOptionSnapshot,
 } from "@/lib/db";
+import {
+  buildBillingEstimate,
+  compareDateString,
+  isValidFixedEndDate,
+  isValidFixedStartDate,
+  moneyString,
+} from "@/lib/subscriptions/billing";
 import { ensureTenantForUser } from "@/lib/tenants/ensure-tenant";
 
 const idSchema = z.string().uuid();
 const subscriptionStatusSchema = z.enum(["active", "paused", "ended", "cancelled"]);
-const billingCycleSchema = z.enum(["weekly", "monthly", "custom"]);
-const priceModeSchema = z.enum(["fixed_contract_price", "current_menu_price"]);
-const frequencySchema = z.enum(["daily", "weekly", "custom", "custom_days"]);
+const billingCycleSchema = z.enum(["weekly", "monthly"]);
+const priceModeSchema = z.enum(["fixed_cycle_price", "per_served_service"]);
+const frequencySchema = z.enum(["daily", "weekly", "monthly", "custom_days"]);
 const fulfillmentModeSchema = z.enum(["delivery", "pickup", "dine_in"]);
 const timeSchema = z
   .string()
@@ -44,7 +56,13 @@ const optionalTextSchema = (max = 500) =>
     .trim()
     .max(max)
     .optional()
+    .nullable()
     .transform((value) => (value ? value : null));
+
+const optionalMoneySchema = z.preprocess(
+  (value) => (value === "" || value === null || value === undefined ? null : value),
+  z.coerce.number().min(0).max(99999999).nullable(),
+);
 
 const dateSchema = z
   .string()
@@ -82,38 +100,55 @@ const customerInputSchema = z.discriminatedUnion("mode", [
 
 const serviceBaseSchema = z.object({
   serviceDescription: optionalTextSchema(500),
-  quantity: z.coerce.number().positive("Quantity must be greater than zero.").max(99999),
-  unitPrice: z.coerce.number().min(0).max(99999999),
-  pricingUnit: z.string().trim().min(1, "Pricing unit is required.").max(40),
   frequency: frequencySchema,
   daysOfWeek: z.array(z.number().int().min(0).max(6)).optional().nullable(),
   fulfillmentMode: fulfillmentModeSchema,
   slotId: idSchema.optional().nullable(),
   requestedTime: optionalTimeSchema,
+  addressId: idSchema.optional().nullable(),
+  newAddress: addressInputSchema.optional().nullable(),
+});
+
+const productServiceItemInputSchema = z.object({
+  categoryId: idSchema,
+  menuItemId: idSchema,
+  variantId: idSchema,
+  quantity: z.coerce.number().positive("Quantity must be greater than zero.").max(99999),
+  customerNote: optionalTextSchema(300),
+  kitchenNote: optionalTextSchema(300),
+  sortOrder: z.coerce.number().int().min(0).max(9999).default(0),
+});
+
+const selectedPlanOptionInputSchema = z.object({
+  groupId: z.string().trim().min(1).max(80),
+  choiceId: z.string().trim().min(1).max(80),
 });
 
 const serviceInputSchema = z.discriminatedUnion("sourceType", [
   serviceBaseSchema.extend({
     sourceType: z.literal("plan"),
     planId: idSchema,
+    planVariantId: idSchema,
+    selectedOptions: z.array(selectedPlanOptionInputSchema).default([]),
   }),
   serviceBaseSchema.extend({
     sourceType: z.literal("product"),
-    menuItemId: idSchema,
-    variantId: idSchema,
+    items: z.array(productServiceItemInputSchema).min(1, "Add at least one recurring product item."),
   }),
 ]);
 
 const createSubscriptionInputSchema = z.object({
   customer: customerInputSchema,
   status: subscriptionStatusSchema.default("active"),
-  startDate: dateSchema,
-  endDate: dateSchema.optional().nullable().transform((value) => value || null),
-  billingCycle: billingCycleSchema.default("monthly"),
-  priceMode: priceModeSchema.default("fixed_contract_price"),
-  cycleAmount: z.coerce.number().min(0).max(99999999).default(0),
-  notes: optionalTextSchema(1000),
   service: serviceInputSchema,
+  startDate: dateSchema,
+  endDate: dateSchema,
+  billingCycle: billingCycleSchema.default("monthly"),
+  priceMode: priceModeSchema.default("fixed_cycle_price"),
+  overriddenBaseAmount: optionalMoneySchema.default(null),
+  discountAmount: z.coerce.number().min(0).max(99999999).default(0),
+  taxRate: z.coerce.number().min(0).max(100).default(0),
+  notes: optionalTextSchema(1000),
 });
 
 export type CreateSubscriptionInput = z.input<typeof createSubscriptionInputSchema>;
@@ -143,6 +178,14 @@ type TenantPlan = {
   id: string;
   name: string;
   description: string | null;
+  optionGroups: SubscriptionPlanOptionGroup[];
+};
+
+type TenantPlanVariant = {
+  id: string;
+  planId: string;
+  name: string;
+  amount: string;
 };
 
 type TenantVariant = {
@@ -152,8 +195,28 @@ type TenantVariant = {
   pricingUnit: string;
   menuItemId: string;
   itemName: string;
+  categoryId: string;
   categoryName: string;
 };
+
+type NormalizedProductService = {
+  input: Extract<z.output<typeof serviceInputSchema>, { sourceType: "product" }>;
+  serviceValue: number;
+  items: (z.output<typeof productServiceItemInputSchema> & {
+    variant: TenantVariant;
+    gross: number;
+  })[];
+};
+
+type NormalizedPlanService = {
+  input: Extract<z.output<typeof serviceInputSchema>, { sourceType: "plan" }>;
+  serviceValue: number;
+  plan: TenantPlan;
+  planVariant: TenantPlanVariant;
+  selectedOptionsSnapshot: SubscriptionSelectedOptionSnapshot[];
+};
+
+type NormalizedService = NormalizedProductService | NormalizedPlanService;
 
 async function getAuthenticatedTenant() {
   const user = await getCurrentUser();
@@ -180,10 +243,6 @@ function normalizePhone(phone: string) {
     return `91${digits}`;
   }
   return digits;
-}
-
-function toMoneyValue(value: number) {
-  return value.toFixed(2);
 }
 
 function toQuantityValue(value: number) {
@@ -277,12 +336,12 @@ async function getExistingAddress(tenantId: string, customerId: string, addressI
   return address;
 }
 
-async function getTenantSlot(tenantId: string, slotId: string | null | undefined) {
-  if (!slotId) {
-    return null;
+async function getTenantSlots(tenantId: string, slotIds: string[]) {
+  if (slotIds.length === 0) {
+    return new Map<string, { id: string; name: string; startTime: string; endTime: string }>();
   }
 
-  const [slot] = await db
+  const rows = await db
     .select({
       id: fulfillmentSlots.id,
       name: fulfillmentSlots.name,
@@ -290,36 +349,61 @@ async function getTenantSlot(tenantId: string, slotId: string | null | undefined
       endTime: fulfillmentSlots.endTime,
     })
     .from(fulfillmentSlots)
-    .where(and(eq(fulfillmentSlots.tenantId, tenantId), eq(fulfillmentSlots.id, slotId), eq(fulfillmentSlots.isActive, true)))
-    .limit(1);
+    .where(and(eq(fulfillmentSlots.tenantId, tenantId), eq(fulfillmentSlots.isActive, true), inArray(fulfillmentSlots.id, slotIds)));
 
-  if (!slot) {
-    throw new Error("Fulfillment slot was not found for this tenant.");
-  }
-
-  return slot;
+  return new Map(rows.map((row) => [row.id, row]));
 }
 
-async function getTenantPlan(tenantId: string, planId: string): Promise<TenantPlan> {
-  const [plan] = await db
+async function getTenantPlans(tenantId: string, planIds: string[]) {
+  if (planIds.length === 0) {
+    return new Map<string, TenantPlan>();
+  }
+
+  const rows = await db
     .select({
       id: subscriptionPlans.id,
       name: subscriptionPlans.name,
       description: subscriptionPlans.description,
+      optionGroups: subscriptionPlans.optionGroups,
     })
     .from(subscriptionPlans)
-    .where(and(eq(subscriptionPlans.tenantId, tenantId), eq(subscriptionPlans.id, planId), eq(subscriptionPlans.isActive, true)))
-    .limit(1);
+    .where(and(eq(subscriptionPlans.tenantId, tenantId), eq(subscriptionPlans.isActive, true), inArray(subscriptionPlans.id, planIds)));
 
-  if (!plan) {
-    throw new Error("Subscription plan was not found for this tenant.");
-  }
-
-  return plan;
+  return new Map(rows.map((row) => [row.id, { ...row, optionGroups: row.optionGroups ?? [] }]));
 }
 
-async function getTenantVariant(tenantId: string, variantId: string): Promise<TenantVariant> {
-  const [variant] = await db
+async function getTenantPlanVariants(tenantId: string, variantIds: string[]) {
+  if (variantIds.length === 0) {
+    return new Map<string, TenantPlanVariant>();
+  }
+
+  const rows = await db
+    .select({
+      id: subscriptionPlanVariants.id,
+      planId: subscriptionPlanVariants.planId,
+      name: subscriptionPlanVariants.name,
+      amount: subscriptionPlanVariants.amount,
+    })
+    .from(subscriptionPlanVariants)
+    .innerJoin(subscriptionPlans, eq(subscriptionPlans.id, subscriptionPlanVariants.planId))
+    .where(
+      and(
+        eq(subscriptionPlanVariants.tenantId, tenantId),
+        eq(subscriptionPlans.tenantId, tenantId),
+        eq(subscriptionPlans.isActive, true),
+        inArray(subscriptionPlanVariants.id, variantIds),
+      ),
+    );
+
+  return new Map(rows.map((row) => [row.id, row]));
+}
+
+async function getTenantVariants(tenantId: string, variantIds: string[]) {
+  if (variantIds.length === 0) {
+    return new Map<string, TenantVariant>();
+  }
+
+  const rows = await db
     .select({
       variantId: menuItemVariants.id,
       variantName: menuItemVariants.name,
@@ -327,22 +411,18 @@ async function getTenantVariant(tenantId: string, variantId: string): Promise<Te
       pricingUnit: menuItemVariants.pricingUnit,
       menuItemId: menuItems.id,
       itemName: menuItems.name,
+      categoryId: menuCategories.id,
       categoryName: menuCategories.name,
     })
     .from(menuItemVariants)
     .innerJoin(menuItems, and(eq(menuItems.tenantId, tenantId), eq(menuItems.id, menuItemVariants.menuItemId), eq(menuItems.isActive, true)))
     .innerJoin(menuCategories, and(eq(menuCategories.tenantId, tenantId), eq(menuCategories.id, menuItems.categoryId), eq(menuCategories.isActive, true)))
-    .where(and(eq(menuItemVariants.tenantId, tenantId), eq(menuItemVariants.id, variantId), eq(menuItemVariants.isActive, true)))
-    .limit(1);
+    .where(and(eq(menuItemVariants.tenantId, tenantId), eq(menuItemVariants.isActive, true), inArray(menuItemVariants.id, variantIds)));
 
-  if (!variant) {
-    throw new Error("Recurring product variant was not found for this tenant.");
-  }
-
-  return variant;
+  return new Map(rows.map((row) => [row.variantId, row]));
 }
 
-function addressSnapshot(address: TenantAddress | null) {
+function addressSnapshot(address: TenantAddress | null): SubscriptionAddressSnapshot | null {
   if (!address) {
     return null;
   }
@@ -362,9 +442,88 @@ function addressSnapshot(address: TenantAddress | null) {
   };
 }
 
+function selectedOptionsSnapshot(
+  optionGroups: SubscriptionPlanOptionGroup[],
+  selectedOptions: z.output<typeof selectedPlanOptionInputSchema>[],
+) {
+  const selectedByGroup = new Map<string, string[]>();
+
+  for (const option of selectedOptions) {
+    const choices = selectedByGroup.get(option.groupId) ?? [];
+    choices.push(option.choiceId);
+    selectedByGroup.set(option.groupId, choices);
+  }
+
+  const snapshots: SubscriptionSelectedOptionSnapshot[] = [];
+
+  for (const group of optionGroups) {
+    const selectedChoiceIds = selectedByGroup.get(group.id) ?? [];
+    const minSelections = group.minSelections ?? (group.required ? 1 : 0);
+    const maxSelections = group.maxSelections ?? 1;
+
+    if (selectedChoiceIds.length < minSelections) {
+      throw new Error(`Select at least ${minSelections} option(s) for ${group.name}.`);
+    }
+
+    if (selectedChoiceIds.length > maxSelections) {
+      throw new Error(`Select at most ${maxSelections} option(s) for ${group.name}.`);
+    }
+
+    for (const choiceId of selectedChoiceIds) {
+      const choice = group.choices.find((candidate) => candidate.id === choiceId);
+
+      if (!choice) {
+        throw new Error(`A selected option for ${group.name} is no longer available.`);
+      }
+
+      snapshots.push({
+        groupId: group.id,
+        groupName: group.name,
+        choiceId: choice.id,
+        choiceLabel: choice.label,
+      });
+    }
+  }
+
+  return snapshots;
+}
+
+function revalidateSubscriptionPaths(subscriptionId?: string) {
+  revalidatePath("/subscriptions");
+  revalidatePath("/subscriptions/new");
+  revalidatePath("/prep-board");
+
+  if (subscriptionId) {
+    revalidatePath(`/subscriptions/${subscriptionId}`);
+  }
+}
+
+function billingBreakdownForStorage(estimate: ReturnType<typeof buildBillingEstimate>) {
+  return {
+    pricingMode: estimate.priceMode,
+    billingCycle: estimate.billingCycle,
+    lines: estimate.lines.map((line) => ({
+      kind: line.kind,
+      periodStartDate: line.periodStartDate,
+      periodEndDate: line.periodEndDate,
+      scheduledServiceCount: line.scheduledServiceCount,
+      calculatedBaseAmount: moneyString(line.calculatedBaseAmount),
+      finalBaseAmount: moneyString(line.finalBaseAmount),
+      discountAmount: moneyString(line.discountAmount),
+      discountedBaseAmount: moneyString(line.discountedBaseAmount),
+      taxAmount: moneyString(line.taxAmount),
+      totalAmount: moneyString(line.totalAmount),
+    })),
+  };
+}
+
 export async function createSubscription(input: CreateSubscriptionInput) {
   const { tenant, tenantId } = await getAuthenticatedTenant();
   const data = createSubscriptionInputSchema.parse(input);
+
+  if (compareDateString(data.endDate, data.startDate) < 0) {
+    throw new Error("End date must be after the start date.");
+  }
 
   if (data.service.sourceType === "plan" && !tenant.settings.enableSubscriptionPlans) {
     throw new Error("Subscription plans are disabled for this workspace.");
@@ -374,23 +533,96 @@ export async function createSubscription(input: CreateSubscriptionInput) {
     throw new Error("Recurring products are disabled for this workspace.");
   }
 
-  if (data.service.fulfillmentMode === "delivery") {
-    const hasAddress =
-      data.customer.mode === "existing"
-        ? Boolean(data.customer.addressId || data.customer.newAddress)
-        : Boolean(data.customer.address);
+  if (data.service.frequency === "custom_days" && (!data.service.daysOfWeek || data.service.daysOfWeek.length === 0)) {
+    throw new Error("Select at least one day for custom day services.");
+  }
 
-    if (!hasAddress) {
-      throw new Error("Delivery subscriptions require an address.");
+  if (data.priceMode === "fixed_cycle_price") {
+    if (!isValidFixedStartDate(data.service.frequency, data.service.daysOfWeek ?? [], data.startDate)) {
+      throw new Error("For fixed-cycle custom days, the start date must be the first selected weekday.");
+    }
+
+    if (!isValidFixedEndDate(data.startDate, data.endDate, data.billingCycle)) {
+      throw new Error("For fixed-cycle pricing, the end date must complete full billing cycles.");
     }
   }
 
-  const slot = await getTenantSlot(tenantId, data.service.slotId);
-  const plan = data.service.sourceType === "plan" ? await getTenantPlan(tenantId, data.service.planId) : null;
-  const variant = data.service.sourceType === "product" ? await getTenantVariant(tenantId, data.service.variantId) : null;
+  const slotIds = data.service.slotId ? [data.service.slotId] : [];
+  const planIds = data.service.sourceType === "plan" ? [data.service.planId] : [];
+  const planVariantIds = data.service.sourceType === "plan" ? [data.service.planVariantId] : [];
+  const variantIds =
+    data.service.sourceType === "product" ? Array.from(new Set(data.service.items.map((item) => item.variantId))) : [];
+  const [slotsById, plansById, planVariantsById, variantsById] = await Promise.all([
+    getTenantSlots(tenantId, slotIds),
+    getTenantPlans(tenantId, planIds),
+    getTenantPlanVariants(tenantId, planVariantIds),
+    getTenantVariants(tenantId, variantIds),
+  ]);
+  const slot = data.service.slotId ? slotsById.get(data.service.slotId) : null;
 
-  if (data.service.sourceType === "product" && variant?.menuItemId !== data.service.menuItemId) {
-    throw new Error("Recurring product selection is no longer available.");
+  if (data.service.slotId && !slot) {
+    throw new Error("The selected fulfillment slot is no longer available.");
+  }
+
+  let normalizedService: NormalizedService;
+
+  if (data.service.sourceType === "product") {
+    const items = data.service.items.map((item) => {
+      const variant = variantsById.get(item.variantId);
+
+      if (!variant || variant.menuItemId !== item.menuItemId || variant.categoryId !== item.categoryId) {
+        throw new Error("One or more recurring product items are no longer available.");
+      }
+
+      return {
+        ...item,
+        variant,
+        gross: Number(variant.price) * item.quantity,
+      };
+    });
+    const serviceValue = items.reduce((sum, item) => sum + item.gross, 0);
+
+    normalizedService = {
+      input: data.service,
+      serviceValue,
+      items,
+    };
+  } else {
+    const plan = plansById.get(data.service.planId);
+    const planVariant = planVariantsById.get(data.service.planVariantId);
+
+    if (!plan) {
+      throw new Error("Subscription plan was not found for this tenant.");
+    }
+
+    if (!planVariant || planVariant.planId !== plan.id) {
+      throw new Error("Plan variant was not found for this tenant.");
+    }
+
+    normalizedService = {
+      input: data.service,
+      serviceValue: Number(planVariant.amount),
+      plan,
+      planVariant,
+      selectedOptionsSnapshot: selectedOptionsSnapshot(plan.optionGroups, data.service.selectedOptions),
+    };
+  }
+
+  const billingEstimate = buildBillingEstimate({
+    billingCycle: data.billingCycle,
+    daysOfWeek: data.service.daysOfWeek ?? [],
+    discountAmount: data.discountAmount,
+    endDate: data.endDate,
+    frequency: data.service.frequency,
+    overriddenBaseAmount: data.overriddenBaseAmount,
+    perServiceAmount: normalizedService.serviceValue,
+    priceMode: data.priceMode,
+    startDate: data.startDate,
+    taxRate: data.taxRate,
+  });
+
+  if (billingEstimate.scheduledServiceCount <= 0) {
+    throw new Error("The selected date range does not include any scheduled services.");
   }
 
   for (let attempt = 1; attempt <= 5; attempt += 1) {
@@ -399,7 +631,7 @@ export async function createSubscription(input: CreateSubscriptionInput) {
     try {
       const subscription = await db.transaction(async (tx) => {
         let customer: TenantCustomer;
-        let address: TenantAddress | null = null;
+        let fallbackAddress: TenantAddress | null = null;
 
         if (data.customer.mode === "existing") {
           customer = await getExistingCustomer(tenantId, data.customer.customerId);
@@ -433,9 +665,9 @@ export async function createSubscription(input: CreateSubscriptionInput) {
                 deliveryInstructions: customerAddresses.deliveryInstructions,
               });
 
-            address = createdAddress;
+            fallbackAddress = createdAddress;
           } else if (data.customer.addressId) {
-            address = await getExistingAddress(tenantId, customer.id, data.customer.addressId);
+            fallbackAddress = await getExistingAddress(tenantId, customer.id, data.customer.addressId);
           }
         } else {
           const phoneNormalized = normalizePhone(data.customer.phone);
@@ -479,7 +711,7 @@ export async function createSubscription(input: CreateSubscriptionInput) {
                 deliveryInstructions: customerAddresses.deliveryInstructions,
               });
 
-            address = createdAddress;
+            fallbackAddress = createdAddress;
           }
         }
 
@@ -494,59 +726,155 @@ export async function createSubscription(input: CreateSubscriptionInput) {
             endDate: data.endDate,
             billingCycle: data.billingCycle,
             priceMode: data.priceMode,
-            cycleAmount: toMoneyValue(data.cycleAmount),
+            perServiceAmount: moneyString(billingEstimate.perServiceAmount),
+            scheduledServiceCount: billingEstimate.scheduledServiceCount,
+            calculatedBaseAmount: moneyString(billingEstimate.calculatedBaseAmount),
+            overriddenBaseAmount:
+              billingEstimate.overriddenBaseAmount === null ? null : moneyString(billingEstimate.overriddenBaseAmount),
+            finalBaseAmount: moneyString(billingEstimate.finalBaseAmount),
+            discountAmount: moneyString(billingEstimate.discountAmount),
+            discountedBaseAmount: moneyString(billingEstimate.discountedBaseAmount),
+            taxRateSnapshot: moneyString(billingEstimate.taxRate),
+            taxAmount: moneyString(billingEstimate.taxAmount),
+            totalAmount: moneyString(billingEstimate.totalAmount),
+            effectivePerServiceAmount: moneyString(billingEstimate.effectivePerServiceAmount),
+            billingBreakdown: billingBreakdownForStorage(billingEstimate),
             notes: data.notes,
           })
           .returning({ id: subscriptions.id });
 
-        await tx.insert(subscriptionServices).values({
-          tenantId,
-          subscriptionId: createdSubscription.id,
-          sourceType: data.service.sourceType,
-          planId: plan?.id ?? null,
-          menuItemId: variant?.menuItemId ?? null,
-          variantId: variant?.variantId ?? null,
-          customName: null,
-          serviceName: plan?.name ?? variant?.itemName ?? "Subscription service",
-          serviceDescription: data.service.serviceDescription,
-          variantName: variant?.variantName ?? null,
-          categoryName: variant?.categoryName ?? null,
-          pricingUnit: data.service.pricingUnit,
-          quantity: toQuantityValue(data.service.quantity),
-          unitPrice: toMoneyValue(data.service.unitPrice),
-          frequency: data.service.frequency,
-          daysOfWeek: data.service.frequency === "custom_days" ? data.service.daysOfWeek ?? [] : null,
-          fulfillmentMode: data.service.fulfillmentMode,
-          slotId: slot?.id ?? null,
-          slotName: slot?.name ?? null,
-          slotStartTime: slot?.startTime ?? null,
-          slotEndTime: slot?.endTime ?? null,
-          requestedTime: data.service.requestedTime,
-          addressId: address?.id ?? null,
-          deliveryAddressSnapshot: addressSnapshot(address),
-          selectedOptionsSnapshot: [],
-          menuItemSnapshot: variant
-            ? {
-                menuItemId: variant.menuItemId,
-                variantId: variant.variantId,
-                itemName: variant.itemName,
-                variantName: variant.variantName,
-                categoryName: variant.categoryName,
-              }
-            : null,
-          planSnapshot: plan
-            ? {
-                id: plan.id,
-                name: plan.name,
-                description: plan.description,
-              }
-            : null,
-        });
+        let address: TenantAddress | null = fallbackAddress;
+
+        if (data.service.newAddress) {
+          if (data.service.newAddress.isDefault) {
+            await tx
+              .update(customerAddresses)
+              .set({ isDefault: false, updatedAt: new Date() })
+              .where(and(eq(customerAddresses.tenantId, tenantId), eq(customerAddresses.customerId, customer.id)));
+          }
+
+          const [createdAddress] = await tx
+            .insert(customerAddresses)
+            .values({
+              tenantId,
+              customerId: customer.id,
+              ...data.service.newAddress,
+            })
+            .returning({
+              id: customerAddresses.id,
+              label: customerAddresses.label,
+              recipientName: customerAddresses.recipientName,
+              phone: customerAddresses.phone,
+              line1: customerAddresses.line1,
+              line2: customerAddresses.line2,
+              landmark: customerAddresses.landmark,
+              city: customerAddresses.city,
+              state: customerAddresses.state,
+              pincode: customerAddresses.pincode,
+              deliveryInstructions: customerAddresses.deliveryInstructions,
+            });
+
+          address = createdAddress;
+        } else if (data.service.addressId) {
+          address = await getExistingAddress(tenantId, customer.id, data.service.addressId);
+        }
+
+        if (data.service.fulfillmentMode === "delivery" && !address) {
+          throw new Error("Delivery subscription services require an address.");
+        }
+
+        if ("items" in normalizedService) {
+          const [createdService] = await tx
+            .insert(subscriptionServices)
+            .values({
+              tenantId,
+              subscriptionId: createdSubscription.id,
+              sourceType: "product",
+              planId: null,
+              planVariantId: null,
+              serviceName: "Recurring order",
+              serviceDescription: data.service.serviceDescription,
+              frequency: data.service.frequency,
+              daysOfWeek: data.service.frequency === "custom_days" ? data.service.daysOfWeek ?? [] : null,
+              fulfillmentMode: data.service.fulfillmentMode,
+              slotId: slot?.id ?? null,
+              slotName: slot?.name ?? null,
+              slotStartTime: slot?.startTime ?? null,
+              slotEndTime: slot?.endTime ?? null,
+              requestedTime: data.service.requestedTime,
+              addressId: address?.id ?? null,
+              deliveryAddressSnapshot: addressSnapshot(address),
+              selectedOptionsSnapshot: [],
+              planSnapshot: null,
+              sortOrder: 0,
+            })
+            .returning({ id: subscriptionServices.id });
+
+          await tx.insert(subscriptionServiceItems).values(
+            normalizedService.items.map((item) => ({
+              tenantId,
+              subscriptionServiceId: createdService.id,
+              menuItemId: item.variant.menuItemId,
+              variantId: item.variant.variantId,
+              categoryName: item.variant.categoryName,
+              itemName: item.variant.itemName,
+              variantName: item.variant.variantName,
+              pricingUnit: item.variant.pricingUnit,
+              quantity: toQuantityValue(item.quantity),
+              unitPrice: item.variant.price,
+              discountAmount: "0.00",
+              taxRateSnapshot: "0.00",
+              taxAmount: "0.00",
+              lineTotal: moneyString(item.gross),
+              selectedOptionsSnapshot: [],
+              menuItemSnapshot: {
+                menuItemId: item.variant.menuItemId,
+                variantId: item.variant.variantId,
+                itemName: item.variant.itemName,
+                variantName: item.variant.variantName,
+                categoryName: item.variant.categoryName,
+              },
+              customerNote: item.customerNote,
+              kitchenNote: item.kitchenNote,
+              sortOrder: item.sortOrder,
+            })),
+          );
+        } else {
+          await tx.insert(subscriptionServices).values({
+            tenantId,
+            subscriptionId: createdSubscription.id,
+            sourceType: "plan",
+            planId: normalizedService.plan.id,
+            planVariantId: normalizedService.planVariant.id,
+            serviceName: normalizedService.plan.name,
+            serviceDescription: data.service.serviceDescription ?? normalizedService.plan.description,
+            frequency: data.service.frequency,
+            daysOfWeek: data.service.frequency === "custom_days" ? data.service.daysOfWeek ?? [] : null,
+            fulfillmentMode: data.service.fulfillmentMode,
+            slotId: slot?.id ?? null,
+            slotName: slot?.name ?? null,
+            slotStartTime: slot?.startTime ?? null,
+            slotEndTime: slot?.endTime ?? null,
+            requestedTime: data.service.requestedTime,
+            addressId: address?.id ?? null,
+            deliveryAddressSnapshot: addressSnapshot(address),
+            selectedOptionsSnapshot: normalizedService.selectedOptionsSnapshot,
+            planSnapshot: {
+              id: normalizedService.plan.id,
+              name: normalizedService.plan.name,
+              description: normalizedService.plan.description,
+              variantId: normalizedService.planVariant.id,
+              variantName: normalizedService.planVariant.name,
+              variantAmount: normalizedService.planVariant.amount,
+            },
+            sortOrder: 0,
+          });
+        }
 
         return createdSubscription;
       });
 
-      revalidatePath("/subscriptions");
+      revalidateSubscriptionPaths(subscription.id);
       return { id: subscription.id, subscriptionNumber };
     } catch (error) {
       if (attempt < 5 && isUniqueSubscriptionNumberError(error)) {
@@ -559,7 +887,15 @@ export async function createSubscription(input: CreateSubscriptionInput) {
         throw new Error("A customer with this phone number already exists. Search and select that customer instead.");
       }
 
-      if (message.includes("not found") || message.includes("required") || message.includes("disabled") || message.includes("available")) {
+      if (
+        message.includes("not found") ||
+        message.includes("required") ||
+        message.includes("disabled") ||
+        message.includes("available") ||
+        message.includes("Select") ||
+        message.includes("date") ||
+        message.includes("cycle")
+      ) {
         throw error;
       }
 
@@ -599,6 +935,6 @@ export async function deleteSubscription(id: string) {
     throw new Error("Subscription was not found for this tenant.");
   }
 
-  revalidatePath("/subscriptions");
+  revalidateSubscriptionPaths();
   return { id: subscription.id };
 }

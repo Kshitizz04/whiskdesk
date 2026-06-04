@@ -1,22 +1,30 @@
-import { OrderCard } from "@/components/mobile/OrderCard";
+import { PrepBoardClient } from "@/components/prep-board/PrepBoardClient";
 import { Empty, EmptyTitle } from "@/components/ui/empty";
-import { featurePolicies } from "@/lib/features/tenant-features";
-import { getTenantFeatureAccess } from "@/lib/features/tenant-feature-access";
+import { getPrepBoardData } from "@/lib/prep-board/prep-board-data";
 
-const sampleOrders = [
-  { customerName: "Asha Rao", items: "2 sourdough loaves", amount: 640, status: "Confirmed" },
-  { customerName: "Neha Mehta", items: "12 chocolate cupcakes", amount: 900, status: "Delivery" },
-  { customerName: "Ritu Shah", items: "Tiffin meal plan", amount: 280, status: "Paid" },
-];
+type PrepBoardPageProps = {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+};
 
-export default async function PrepBoardPage() {
-  const access = await getTenantFeatureAccess(featurePolicies.prepBoard);
+function firstParam(value: string | string[] | undefined) {
+  return Array.isArray(value) ? value[0] : value;
+}
 
-  if (access.status === "disabled") {
+export default async function PrepBoardPage({ searchParams }: PrepBoardPageProps) {
+  const params = await searchParams;
+  const data = await getPrepBoardData(firstParam(params.date));
+
+  if (data.status !== "authenticated") {
     return (
       <section className="mx-auto w-full max-w-3xl px-4 py-5 md:px-8 md:py-8">
         <Empty>
-          <EmptyTitle>Prep board is disabled until orders or subscriptions are enabled</EmptyTitle>
+          <EmptyTitle>
+            {data.status === "disabled"
+              ? "Prep board is disabled until orders or subscriptions are enabled"
+              : data.status === "unauthenticated"
+                ? "Sign in to view the prep board"
+                : "Tenant profile is missing"}
+          </EmptyTitle>
         </Empty>
       </section>
     );
@@ -28,11 +36,7 @@ export default async function PrepBoardPage() {
         <p className="text-sm font-semibold text-muted-foreground">Prep Board</p>
         <h1 className="mt-1 text-3xl font-bold tracking-normal">Kitchen queue</h1>
       </header>
-      <div className="grid gap-3">
-        {sampleOrders.map((order) => (
-          <OrderCard key={order.customerName} {...order} />
-        ))}
-      </div>
+      <PrepBoardClient date={data.date} rows={data.rows} />
     </section>
   );
 }

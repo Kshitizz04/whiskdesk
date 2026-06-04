@@ -7,26 +7,19 @@ import { z } from "zod";
 import { parseActionInput, withActionErrors } from "@/lib/actions/errors";
 import {
   db,
-  subscriptionPlanComponents,
   subscriptionPlanDayMenus,
+  subscriptionPlanVariants,
   subscriptionPlans,
 } from "@/lib/db";
 import { featurePolicies } from "@/lib/features/tenant-features";
 import { assertTenantFeatureAccess } from "@/lib/features/tenant-feature-access";
-import { assertTenantSubscriptionPlan } from "@/lib/subscriptions/subscription-plan-data";
+import {
+  assertTenantSubscriptionPlan,
+  assertTenantSubscriptionPlanVariant,
+} from "@/lib/subscriptions/subscription-plan-data";
 
 const idSchema = z.string().uuid();
 const sortOrderSchema = z.coerce.number().int().min(0).max(9999);
-
-const nullableMoneySchema = z.preprocess(
-  (value) => (value === "" || value === null || value === undefined ? null : value),
-  z.coerce.number().min(0).max(99999999).nullable(),
-);
-
-const nullableQuantitySchema = z.preprocess(
-  (value) => (value === "" || value === null || value === undefined ? null : value),
-  z.coerce.number().positive("Quantity must be greater than zero.").max(99999).nullable(),
-);
 
 const optionalTextSchema = (max = 500) =>
   z
@@ -37,21 +30,35 @@ const optionalTextSchema = (max = 500) =>
     .nullable()
     .transform((value) => (value ? value : null));
 
+const optionChoiceInputSchema = z.object({
+  id: z.string().trim().min(1).max(80),
+  label: z.string().trim().min(1, "Choice label is required.").max(120),
+});
+
+const optionGroupInputSchema = z.object({
+  id: z.string().trim().min(1).max(80),
+  name: z.string().trim().min(1, "Option group name is required.").max(120),
+  required: z.boolean().default(false),
+  minSelections: z.coerce.number().int().min(0).max(20).optional().nullable(),
+  maxSelections: z.coerce.number().int().min(1).max(20).optional().nullable(),
+  choices: z.array(optionChoiceInputSchema).min(1, "Add at least one choice."),
+});
+
 const subscriptionPlanInputSchema = z.object({
-  baseCycleAmount: nullableMoneySchema,
   description: optionalTextSchema(700),
   isActive: z.boolean(),
   name: z.string().trim().min(1, "Plan name is required.").max(120),
+  optionGroups: z.array(optionGroupInputSchema).default([]),
   sortOrder: sortOrderSchema,
 });
 
-const subscriptionPlanComponentInputSchema = z.object({
-  name: z.string().trim().min(1, "Component name is required.").max(120),
+const subscriptionPlanVariantInputSchema = z.object({
+  amount: z.coerce.number().min(0).max(99999999),
+  isDefault: z.boolean(),
+  name: z.string().trim().min(1, "Variant name is required.").max(120),
   notes: optionalTextSchema(400),
   planId: idSchema,
-  quantity: nullableQuantitySchema,
   sortOrder: sortOrderSchema,
-  unit: optionalTextSchema(40),
 });
 
 const subscriptionPlanDayMenuInputSchema = z.object({
@@ -59,13 +66,12 @@ const subscriptionPlanDayMenuInputSchema = z.object({
   isPublished: z.boolean(),
   menuText: z.string().trim().min(1, "Menu details are required.").max(1500),
   planId: idSchema,
-  serviceLabel: optionalTextSchema(80),
   sortOrder: sortOrderSchema,
   title: optionalTextSchema(120),
 });
 
 export type SubscriptionPlanInput = z.input<typeof subscriptionPlanInputSchema>;
-export type SubscriptionPlanComponentInput = z.input<typeof subscriptionPlanComponentInputSchema>;
+export type SubscriptionPlanVariantInput = z.input<typeof subscriptionPlanVariantInputSchema>;
 export type SubscriptionPlanDayMenuInput = z.input<typeof subscriptionPlanDayMenuInputSchema>;
 
 async function getSubscriptionPlanTenantId() {
@@ -80,14 +86,19 @@ function revalidateSubscriptionPlanPaths() {
   revalidatePath("/organisation/subscriptions");
   revalidatePath("/subscriptions");
   revalidatePath("/subscriptions/new");
+  revalidatePath("/prep-board");
 }
 
-function toMoneyValue(value: number | null) {
-  return value === null ? null : value.toFixed(2);
+function toMoneyValue(value: number) {
+  return value.toFixed(2);
 }
 
-function toQuantityValue(value: number | null) {
-  return value === null ? null : value.toFixed(3);
+function normalizeOptionGroups(groups: z.output<typeof optionGroupInputSchema>[]) {
+  return groups.map((group) => ({
+    ...group,
+    minSelections: group.minSelections ?? (group.required ? 1 : 0),
+    maxSelections: group.maxSelections ?? 1,
+  }));
 }
 
 export const createSubscriptionPlan = withActionErrors(async function createSubscriptionPlan(
@@ -100,10 +111,10 @@ export const createSubscriptionPlan = withActionErrors(async function createSubs
     .insert(subscriptionPlans)
     .values({
       tenantId,
-      baseCycleAmount: toMoneyValue(data.baseCycleAmount),
       description: data.description,
       isActive: data.isActive,
       name: data.name,
+      optionGroups: normalizeOptionGroups(data.optionGroups),
       sortOrder: data.sortOrder,
     })
     .returning({ id: subscriptionPlans.id });
@@ -123,10 +134,10 @@ export const updateSubscriptionPlan = withActionErrors(async function updateSubs
   const [plan] = await db
     .update(subscriptionPlans)
     .set({
-      baseCycleAmount: toMoneyValue(data.baseCycleAmount),
       description: data.description,
       isActive: data.isActive,
       name: data.name,
+      optionGroups: normalizeOptionGroups(data.optionGroups),
       sortOrder: data.sortOrder,
       updatedAt: new Date(),
     })
@@ -186,89 +197,104 @@ export const deleteSubscriptionPlan = withActionErrors(async function deleteSubs
   return { id: plan.id };
 });
 
-export const createSubscriptionPlanComponent = withActionErrors(async function createSubscriptionPlanComponent(
-  input: SubscriptionPlanComponentInput,
+export const createSubscriptionPlanVariant = withActionErrors(async function createSubscriptionPlanVariant(
+  input: SubscriptionPlanVariantInput,
 ) {
   const tenantId = await getSubscriptionPlanTenantId();
-  const data = parseActionInput(subscriptionPlanComponentInputSchema, input);
+  const data = parseActionInput(subscriptionPlanVariantInputSchema, input);
 
   await assertTenantSubscriptionPlan(tenantId, data.planId);
 
-  const [component] = await db
-    .insert(subscriptionPlanComponents)
-    .values({
-      tenantId,
-      name: data.name,
-      notes: data.notes,
-      planId: data.planId,
-      quantity: toQuantityValue(data.quantity),
-      sortOrder: data.sortOrder,
-      unit: data.unit,
-    })
-    .returning({ id: subscriptionPlanComponents.id });
+  const [variant] = await db.transaction(async (tx) => {
+    if (data.isDefault) {
+      await tx
+        .update(subscriptionPlanVariants)
+        .set({ isDefault: false, updatedAt: new Date() })
+        .where(and(eq(subscriptionPlanVariants.tenantId, tenantId), eq(subscriptionPlanVariants.planId, data.planId)));
+    }
+
+    return tx
+      .insert(subscriptionPlanVariants)
+      .values({
+        tenantId,
+        amount: toMoneyValue(data.amount),
+        isDefault: data.isDefault,
+        name: data.name,
+        notes: data.notes,
+        planId: data.planId,
+        sortOrder: data.sortOrder,
+      })
+      .returning({ id: subscriptionPlanVariants.id });
+  });
 
   revalidateSubscriptionPlanPaths();
-  return { id: component.id };
+  return { id: variant.id };
 });
 
-export const updateSubscriptionPlanComponent = withActionErrors(async function updateSubscriptionPlanComponent(
+export const updateSubscriptionPlanVariant = withActionErrors(async function updateSubscriptionPlanVariant(
   id: string,
-  input: SubscriptionPlanComponentInput,
+  input: SubscriptionPlanVariantInput,
 ) {
   const tenantId = await getSubscriptionPlanTenantId();
-  const componentId = parseActionInput(idSchema, id);
-  const data = parseActionInput(subscriptionPlanComponentInputSchema, input);
+  const variantId = parseActionInput(idSchema, id);
+  const data = parseActionInput(subscriptionPlanVariantInputSchema, input);
 
   await assertTenantSubscriptionPlan(tenantId, data.planId);
+  await assertTenantSubscriptionPlanVariant(tenantId, data.planId, variantId);
 
-  const [component] = await db
-    .update(subscriptionPlanComponents)
-    .set({
-      name: data.name,
-      notes: data.notes,
-      planId: data.planId,
-      quantity: toQuantityValue(data.quantity),
-      sortOrder: data.sortOrder,
-      unit: data.unit,
-    })
-    .where(
-      and(
-        eq(subscriptionPlanComponents.tenantId, tenantId),
-        eq(subscriptionPlanComponents.id, componentId),
-      ),
-    )
-    .returning({ id: subscriptionPlanComponents.id });
+  const [variant] = await db.transaction(async (tx) => {
+    if (data.isDefault) {
+      await tx
+        .update(subscriptionPlanVariants)
+        .set({ isDefault: false, updatedAt: new Date() })
+        .where(and(eq(subscriptionPlanVariants.tenantId, tenantId), eq(subscriptionPlanVariants.planId, data.planId)));
+    }
 
-  if (!component) {
-    throw new Error("Plan component was not found for this tenant.");
+    return tx
+      .update(subscriptionPlanVariants)
+      .set({
+        amount: toMoneyValue(data.amount),
+        isDefault: data.isDefault,
+        name: data.name,
+        notes: data.notes,
+        planId: data.planId,
+        sortOrder: data.sortOrder,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(subscriptionPlanVariants.tenantId, tenantId), eq(subscriptionPlanVariants.id, variantId)))
+      .returning({ id: subscriptionPlanVariants.id });
+  });
+
+  if (!variant) {
+    throw new Error("Plan variant was not found for this tenant.");
   }
 
   revalidateSubscriptionPlanPaths();
-  return { id: component.id };
+  return { id: variant.id };
 });
 
-export const deleteSubscriptionPlanComponent = withActionErrors(async function deleteSubscriptionPlanComponent(
+export const deleteSubscriptionPlanVariant = withActionErrors(async function deleteSubscriptionPlanVariant(
   id: string,
 ) {
   const tenantId = await getSubscriptionPlanTenantId();
-  const componentId = parseActionInput(idSchema, id);
+  const variantId = parseActionInput(idSchema, id);
 
-  const [component] = await db
-    .delete(subscriptionPlanComponents)
+  const [variant] = await db
+    .delete(subscriptionPlanVariants)
     .where(
       and(
-        eq(subscriptionPlanComponents.tenantId, tenantId),
-        eq(subscriptionPlanComponents.id, componentId),
+        eq(subscriptionPlanVariants.tenantId, tenantId),
+        eq(subscriptionPlanVariants.id, variantId),
       ),
     )
-    .returning({ id: subscriptionPlanComponents.id });
+    .returning({ id: subscriptionPlanVariants.id });
 
-  if (!component) {
-    throw new Error("Plan component was not found for this tenant.");
+  if (!variant) {
+    throw new Error("Plan variant was not found for this tenant.");
   }
 
   revalidateSubscriptionPlanPaths();
-  return { id: component.id };
+  return { id: variant.id };
 });
 
 export const createSubscriptionPlanDayMenu = withActionErrors(async function createSubscriptionPlanDayMenu(

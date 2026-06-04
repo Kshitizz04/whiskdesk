@@ -13,9 +13,10 @@ import { paymentAllocations, payments } from "./payments";
 import {
   subscriptionCharges,
   subscriptionPauses,
-  subscriptionPlanComponents,
   subscriptionPlanDayMenus,
+  subscriptionPlanVariants,
   subscriptionPlans,
+  subscriptionServiceItems,
   subscriptionServices,
   subscriptions,
   subscriptionServiceLogs,
@@ -56,9 +57,10 @@ export const tenantRelations = relations(tenants, ({ one, many }) => ({
   paymentAllocations: many(paymentAllocations),
   subscriptions: many(subscriptions),
   subscriptionPlans: many(subscriptionPlans),
-  subscriptionPlanComponents: many(subscriptionPlanComponents),
+  subscriptionPlanVariants: many(subscriptionPlanVariants),
   subscriptionPlanDayMenus: many(subscriptionPlanDayMenus),
   subscriptionServices: many(subscriptionServices),
+  subscriptionServiceItems: many(subscriptionServiceItems),
   subscriptionPauses: many(subscriptionPauses),
   subscriptionServiceLogs: many(subscriptionServiceLogs),
   subscriptionCharges: many(subscriptionCharges),
@@ -134,7 +136,7 @@ export const menuItemRelations = relations(menuItems, ({ one, many }) => ({
   variants: many(menuItemVariants),
   customFieldValues: many(menuItemCustomFieldValues),
   orderItems: many(orderItems),
-  subscriptionServices: many(subscriptionServices),
+  subscriptionServiceItems: many(subscriptionServiceItems),
 }));
 
 export const menuItemVariantRelations = relations(menuItemVariants, ({ one, many }) => ({
@@ -147,7 +149,7 @@ export const menuItemVariantRelations = relations(menuItemVariants, ({ one, many
     references: [menuItems.id],
   }),
   orderItems: many(orderItems),
-  subscriptionServices: many(subscriptionServices),
+  subscriptionServiceItems: many(subscriptionServiceItems),
 }));
 
 export const menuItemCustomFieldRelations = relations(menuItemCustomFields, ({ one, many }) => ({
@@ -253,18 +255,18 @@ export const subscriptionPlanRelations = relations(subscriptionPlans, ({ one, ma
     fields: [subscriptionPlans.tenantId],
     references: [tenants.id],
   }),
-  components: many(subscriptionPlanComponents),
+  variants: many(subscriptionPlanVariants),
   dayMenus: many(subscriptionPlanDayMenus),
   services: many(subscriptionServices),
 }));
 
-export const subscriptionPlanComponentRelations = relations(subscriptionPlanComponents, ({ one }) => ({
+export const subscriptionPlanVariantRelations = relations(subscriptionPlanVariants, ({ one }) => ({
   tenant: one(tenants, {
-    fields: [subscriptionPlanComponents.tenantId],
+    fields: [subscriptionPlanVariants.tenantId],
     references: [tenants.id],
   }),
   plan: one(subscriptionPlans, {
-    fields: [subscriptionPlanComponents.planId],
+    fields: [subscriptionPlanVariants.planId],
     references: [subscriptionPlans.id],
   }),
 }));
@@ -308,13 +310,9 @@ export const subscriptionServiceRelations = relations(subscriptionServices, ({ o
     fields: [subscriptionServices.planId],
     references: [subscriptionPlans.id],
   }),
-  menuItem: one(menuItems, {
-    fields: [subscriptionServices.menuItemId],
-    references: [menuItems.id],
-  }),
-  variant: one(menuItemVariants, {
-    fields: [subscriptionServices.variantId],
-    references: [menuItemVariants.id],
+  planVariant: one(subscriptionPlanVariants, {
+    fields: [subscriptionServices.planVariantId],
+    references: [subscriptionPlanVariants.id],
   }),
   slot: one(fulfillmentSlots, {
     fields: [subscriptionServices.slotId],
@@ -324,7 +322,27 @@ export const subscriptionServiceRelations = relations(subscriptionServices, ({ o
     fields: [subscriptionServices.addressId],
     references: [customerAddresses.id],
   }),
+  items: many(subscriptionServiceItems),
   serviceLogs: many(subscriptionServiceLogs),
+}));
+
+export const subscriptionServiceItemRelations = relations(subscriptionServiceItems, ({ one }) => ({
+  tenant: one(tenants, {
+    fields: [subscriptionServiceItems.tenantId],
+    references: [tenants.id],
+  }),
+  service: one(subscriptionServices, {
+    fields: [subscriptionServiceItems.subscriptionServiceId],
+    references: [subscriptionServices.id],
+  }),
+  menuItem: one(menuItems, {
+    fields: [subscriptionServiceItems.menuItemId],
+    references: [menuItems.id],
+  }),
+  variant: one(menuItemVariants, {
+    fields: [subscriptionServiceItems.variantId],
+    references: [menuItemVariants.id],
+  }),
 }));
 
 export const subscriptionPauseRelations = relations(subscriptionPauses, ({ one }) => ({

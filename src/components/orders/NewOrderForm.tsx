@@ -273,24 +273,23 @@ export function NewOrderForm({ data }: NewOrderFormProps) {
     ? selectedCustomer.addresses.map((address) => ({ label: addressLabel(address), value: address.id }))
     : [];
 
-  const totals = items.reduce(
+  const lineSummaries = items.map((item, index) => ({
+    ...lineSummaryFor(data, item),
+    index,
+    item,
+  }));
+  const totals = lineSummaries.reduce(
     (sum, item) => {
-      const variant = data.menuVariants.find((candidate) => candidate.id === item.variantId);
-      const quantity = Number(item.quantity || 0);
-      const discount = Number(item.discountAmount || 0);
-      const taxRate = Number(item.taxRate || 0);
-      const gross = Number(variant?.price ?? 0) * quantity;
-      const discounted = Math.max(0, gross - discount);
-      const tax = discounted * (taxRate / 100);
-
       return {
-        subtotal: sum.subtotal + gross,
-        discount: sum.discount + discount,
-        tax: sum.tax + tax,
-        total: sum.total + discounted + tax,
+        discountedBase: sum.discountedBase + item.discountedBase,
+        discount: sum.discount + item.discount,
+        quantity: sum.quantity + item.quantity,
+        subtotal: sum.subtotal + item.gross,
+        tax: sum.tax + item.tax,
+        total: sum.total + item.total,
       };
     },
-    { subtotal: 0, discount: 0, tax: 0, total: 0 },
+    { discountedBase: 0, discount: 0, quantity: 0, subtotal: 0, tax: 0, total: 0 },
   );
 
   function updateLine(index: number, next: LineItemFormState) {
@@ -409,11 +408,11 @@ export function NewOrderForm({ data }: NewOrderFormProps) {
   }
 
   return (
-    <form className="grid gap-5" onSubmit={submitOrder}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Button onClick={() => router.push("/orders")} type="button" variant="outline">
+    <form className="mx-auto grid w-full max-w-6xl gap-4 py-5 md:py-8" onSubmit={submitOrder}>
+      <div className="flex items-center justify-between gap-3">
+        <Button onClick={() => router.push("/orders")} type="button" variant="ghost">
           <ArrowLeft aria-hidden="true" className="size-4" />
-          Orders
+          Back
         </Button>
         <Button disabled={pending || data.menuVariants.length === 0} type="submit">
           {pending ? <Loader2 aria-hidden="true" className="size-4 animate-spin" /> : null}
@@ -428,72 +427,64 @@ export function NewOrderForm({ data }: NewOrderFormProps) {
       ) : null}
 
       <section className="grid gap-3 rounded-lg border border-border bg-card p-4 shadow-sm">
-        <div>
-          <h2 className="text-xl font-bold tracking-normal">Customer</h2>
-          <p className="mt-1 text-sm font-medium text-muted-foreground">Search by name or phone, select a customer, or add a new one.</p>
-        </div>
-        <label className="grid gap-1.5">
-          <FieldLabel>Customer</FieldLabel>
-          <Combobox
-            emptyText="No customers found."
-            onValueChange={selectCustomer}
-            options={customerOptions}
-            placeholder="Search and select customer"
-            searchPlaceholder="Search name or phone..."
-            value={customerMode === "existing" ? selectedCustomerId : ""}
-          />
-        </label>
-
-        <div className="flex flex-wrap gap-2">
-          <Button
-            onClick={addNewCustomer}
-            type="button"
-            variant={customerMode === "new" ? "secondary" : "outline"}
-          >
-            <Plus aria-hidden="true" className="size-4" />
-            Add new customer
+        <StepHeading index={1} title="Customer" />
+        <div className="grid gap-2 sm:grid-cols-2">
+          <Button onClick={() => setCustomerMode("existing")} type="button" variant={customerMode === "existing" ? "secondary" : "outline"}>
+            Existing customer
           </Button>
-          {customerMode === "existing" && selectedCustomer ? (
-            <Button onClick={() => setAddingAddress(true)} type="button" variant="outline">
-              <Plus aria-hidden="true" className="size-4" />
-              Add new address
-            </Button>
-          ) : null}
+          <Button onClick={addNewCustomer} type="button" variant={customerMode === "new" ? "secondary" : "outline"}>
+            New customer
+          </Button>
         </div>
-
-        {customerMode === "existing" && selectedCustomer ? (
-          <div className="grid gap-3 rounded-lg border border-border bg-background p-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-bold text-foreground">{selectedCustomer.name}</span>
-              <Badge variant="muted">{selectedCustomer.phone}</Badge>
-            </div>
-            {addingAddress ? (
-              <AddressFields address={newAddress} onChange={setNewAddress} required />
-            ) : (
-              <label className="grid gap-1.5">
-                <FieldLabel>Address</FieldLabel>
-                <Combobox
-                  disabled={addressOptions.length === 0}
-                  emptyText="No addresses yet."
-                  onValueChange={setSelectedAddressId}
-                  options={addressOptions}
-                  searchPlaceholder="Search addresses..."
-                  value={selectedAddressId}
-                />
-              </label>
-            )}
+        {customerMode === "existing" ? (
+          <div className="grid gap-3">
+            <label className="grid gap-1.5">
+              <FieldLabel>Customer</FieldLabel>
+              <Combobox
+                emptyText="No customers found."
+                onValueChange={selectCustomer}
+                options={customerOptions}
+                placeholder="Select customer"
+                searchPlaceholder="Search customers..."
+                value={selectedCustomerId}
+              />
+            </label>
+            {selectedCustomer ? (
+              <div className="grid gap-3 rounded-lg border border-border bg-background p-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-bold text-foreground">{selectedCustomer.name}</span>
+                  <Badge variant="muted">{selectedCustomer.phone}</Badge>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+                  <label className="grid gap-1.5">
+                    <FieldLabel>Default address</FieldLabel>
+                    <Combobox
+                      disabled={addingAddress || addressOptions.length === 0}
+                      emptyText="No addresses yet."
+                      onValueChange={setSelectedAddressId}
+                      options={addressOptions}
+                      placeholder="Select address"
+                      searchPlaceholder="Search addresses..."
+                      value={selectedAddressId}
+                    />
+                  </label>
+                  <Button onClick={() => setAddingAddress((current) => !current)} type="button" variant="outline">
+                    {addingAddress ? "Use saved address" : "Add address"}
+                  </Button>
+                </div>
+                {addingAddress ? <AddressFields address={newAddress} onChange={setNewAddress} required /> : null}
+              </div>
+            ) : null}
           </div>
-        ) : null}
-
-        {customerMode === "new" ? (
-          <div className="grid gap-3 rounded-lg border border-border bg-background p-3">
+        ) : (
+          <div className="grid gap-3">
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="grid gap-1.5">
                 <FieldLabel>Name</FieldLabel>
                 <input
                   className={inputClasses()}
                   onChange={(event) => setNewCustomerName(event.target.value)}
-                  required
+                  required={customerMode === "new"}
                   value={newCustomerName}
                 />
               </label>
@@ -502,15 +493,14 @@ export function NewOrderForm({ data }: NewOrderFormProps) {
                 <input
                   className={inputClasses()}
                   onChange={(event) => setNewCustomerPhone(event.target.value)}
-                  required
+                  required={customerMode === "new"}
                   value={newCustomerPhone}
                 />
               </label>
             </div>
-            {activeFulfillmentMode !== "delivery" && !newCustomerAddressOpen ? (
-              <Button onClick={() => setNewCustomerAddressOpen(true)} type="button" variant="outline">
-                <Plus aria-hidden="true" className="size-4" />
-                Add address
+            {activeFulfillmentMode !== "delivery" ? (
+              <Button onClick={() => setNewCustomerAddressOpen((current) => !current)} type="button" variant="outline">
+                {newCustomerAddressOpen ? "Hide address" : "Add address"}
               </Button>
             ) : null}
             {activeFulfillmentMode === "delivery" || newCustomerAddressOpen ? (
@@ -521,11 +511,11 @@ export function NewOrderForm({ data }: NewOrderFormProps) {
               />
             ) : null}
           </div>
-        ) : null}
+        )}
       </section>
 
       <section className="grid gap-3 rounded-lg border border-border bg-card p-4 shadow-sm">
-        <h2 className="text-xl font-bold tracking-normal">Order details</h2>
+        <StepHeading index={2} title="Order details" />
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <label className="grid gap-1.5">
             <FieldLabel>Source</FieldLabel>
@@ -553,19 +543,25 @@ export function NewOrderForm({ data }: NewOrderFormProps) {
           </label>
         </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="grid gap-1.5 sm:col-span-2">
-            <FieldLabel>Schedule</FieldLabel>
+          <label className="grid gap-1.5">
+            <FieldLabel>Scheduled date</FieldLabel>
             <DateTimePicker
-              dateLabel="Scheduled date"
-              onChange={(value) => {
-                setScheduledDate(value.date);
-                setRequestedTime(value.time);
-              }}
-              timeLabel="Requested time"
-              timeOptional
-              value={{ date: scheduledDate, time: requestedTime }}
+              mode="date"
+              onChange={(value) => setScheduledDate(value.date)}
+              placeholder="Pick date"
+              value={{ date: scheduledDate, time: "" }}
             />
-          </div>
+          </label>
+          <label className="grid gap-1.5">
+            <FieldLabel>Requested time</FieldLabel>
+            <DateTimePicker
+              mode="time"
+              onChange={(value) => setRequestedTime(value.time)}
+              placeholder="Pick time"
+              timeOptional
+              value={{ date: "", time: requestedTime }}
+            />
+          </label>
           <label className="grid gap-1.5">
             <FieldLabel>Slot</FieldLabel>
             <Combobox onValueChange={setSlotId} options={slotOptions} value={slotId || "none"} />
@@ -587,7 +583,7 @@ export function NewOrderForm({ data }: NewOrderFormProps) {
 
       <section className="grid gap-3 rounded-lg border border-border bg-card p-4 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-xl font-bold tracking-normal">Items</h2>
+          <StepHeading index={3} title="Items" />
           <Button disabled={data.menuVariants.length === 0} onClick={addLineItem} type="button" variant="outline">
             <Plus aria-hidden="true" className="size-4" />
             Add item
@@ -606,6 +602,7 @@ export function NewOrderForm({ data }: NewOrderFormProps) {
             const variantOptions = data.menuVariants
               .filter((variant) => variant.menuItemId === item.menuItemId)
               .map((variant) => ({ label: `${variant.name} - ${formatINR(variant.price)} / ${variant.pricingUnit}`, value: variant.id }));
+            const summary = lineSummaryFor(data, item);
 
             return (
               <div className="grid gap-3 rounded-lg border border-border bg-background p-3" key={item.id}>
@@ -629,7 +626,7 @@ export function NewOrderForm({ data }: NewOrderFormProps) {
                     <Combobox onValueChange={(value) => updateLine(index, { ...item, variantId: value })} options={variantOptions} value={item.variantId} />
                   </label>
                 </div>
-                <div className="grid gap-3 sm:grid-cols-3">
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                   <label className="grid gap-1.5">
                     <FieldLabel>Quantity</FieldLabel>
                     <input
@@ -655,6 +652,7 @@ export function NewOrderForm({ data }: NewOrderFormProps) {
                     <FieldLabel>Tax %</FieldLabel>
                     <input className={inputClasses()} min={0} onChange={(event) => updateLine(index, { ...item, taxRate: event.target.value })} step="0.01" type="number" value={item.taxRate} />
                   </label>
+                  <SummaryPill label="Line total" value={formatINR(summary.total)} />
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <textarea className={textareaClasses("min-h-20")} onChange={(event) => updateLine(index, { ...item, customerNote: event.target.value })} placeholder="Customer note" value={item.customerNote} />
@@ -667,32 +665,104 @@ export function NewOrderForm({ data }: NewOrderFormProps) {
       </section>
 
       <section className="grid gap-3 rounded-lg border border-border bg-card p-4 shadow-sm">
-        <h2 className="text-xl font-bold tracking-normal">Notes and total</h2>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <textarea className={textareaClasses()} onChange={(event) => setNotes(event.target.value)} placeholder="Customer notes" value={notes} />
-          <textarea className={textareaClasses()} onChange={(event) => setInternalNotes(event.target.value)} placeholder="Internal notes" value={internalNotes} />
-        </div>
-        <div className="grid gap-2 rounded-lg border border-border bg-background p-3 sm:ml-auto sm:min-w-80">
-          <div className="flex justify-between text-sm font-semibold text-muted-foreground">
-            <span>Subtotal</span>
-            <span>{formatINR(totals.subtotal)}</span>
-          </div>
-          <div className="flex justify-between text-sm font-semibold text-muted-foreground">
-            <span>Discount</span>
-            <span>{formatINR(totals.discount)}</span>
-          </div>
-          <div className="flex justify-between text-sm font-semibold text-muted-foreground">
-            <span>Tax</span>
-            <span>{formatINR(totals.tax)}</span>
-          </div>
+        <StepHeading index={4} title="Cost summary" />
+        <div className="grid gap-2 rounded-lg border border-border bg-background p-3 sm:ml-auto sm:min-w-96">
+          <SummaryRow label="Order lines" value={items.length.toLocaleString("en-IN")} />
+          <SummaryRow label="Total quantity" value={totals.quantity.toLocaleString("en-IN")} />
+          <SummaryRow label="Subtotal" value={formatINR(totals.subtotal)} />
+          <SummaryRow label="Discount" value={formatINR(totals.discount)} />
+          <SummaryRow label="Discounted base" value={formatINR(totals.discountedBase)} />
+          <SummaryRow label="Tax" value={formatINR(totals.tax)} />
           <div className="flex justify-between border-t border-border pt-2 text-base font-bold text-foreground">
             <span>Total</span>
             <span>{formatINR(totals.total)}</span>
           </div>
         </div>
+        <div className="grid gap-2">
+          <p className="text-sm font-bold text-foreground">Line breakdown</p>
+          <div className="grid gap-2">
+            {lineSummaries.map((line) => (
+              <div className="grid gap-1 rounded-lg border border-border bg-background p-3 text-sm" key={line.item.id}>
+                <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-foreground">
+                  <span>
+                    Item {line.index + 1}: {line.label}
+                  </span>
+                  <Badge variant="outline">
+                    {line.quantity.toLocaleString("en-IN")} x {formatINR(line.unitPrice)}
+                  </Badge>
+                </div>
+                <p className="text-xs font-semibold text-muted-foreground">
+                  Base {formatINR(line.gross)} - discount {formatINR(line.discount)} - tax {formatINR(line.tax)} - total {formatINR(line.total)}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="grid gap-3 rounded-lg border border-border bg-card p-4 shadow-sm">
+        <StepHeading index={5} title="Notes" />
+        <div className="grid gap-3 sm:grid-cols-2">
+          <textarea className={textareaClasses()} onChange={(event) => setNotes(event.target.value)} placeholder="Customer notes" value={notes} />
+          <textarea className={textareaClasses()} onChange={(event) => setInternalNotes(event.target.value)} placeholder="Internal notes" value={internalNotes} />
+        </div>
       </section>
     </form>
   );
+}
+
+function StepHeading({ index, title }: { index: number; title: string }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="flex size-7 items-center justify-center rounded-full bg-primary text-sm font-bold text-primary-foreground">
+        {index}
+      </span>
+      <h2 className="text-xl font-bold tracking-normal">{title}</h2>
+    </div>
+  );
+}
+
+function SummaryRow({ label, value }: { label: string; value: React.ReactNode }) {
+  return (
+    <div className="flex justify-between gap-3 text-sm font-semibold text-muted-foreground">
+      <span>{label}</span>
+      <span className="text-right text-foreground">{value}</span>
+    </div>
+  );
+}
+
+function SummaryPill({ label, value }: { label: string; value: React.ReactNode }) {
+  return (
+    <div className="grid content-center rounded-lg border border-border bg-background px-3 py-2">
+      <span className="text-xs font-semibold text-muted-foreground">{label}</span>
+      <span className="text-sm font-bold text-foreground">{value}</span>
+    </div>
+  );
+}
+
+function lineSummaryFor(data: NewOrderFormProps["data"], item: LineItemFormState) {
+  const menuItem = data.menuItems.find((candidate) => candidate.id === item.menuItemId);
+  const variant = data.menuVariants.find((candidate) => candidate.id === item.variantId);
+  const quantity = Number(item.quantity || 0);
+  const unitPrice = Number(variant?.price ?? 0);
+  const discount = Number(item.discountAmount || 0);
+  const taxRate = Number(item.taxRate || 0);
+  const gross = unitPrice * quantity;
+  const discountedBase = Math.max(0, gross - discount);
+  const tax = discountedBase * (taxRate / 100);
+  const total = discountedBase + tax;
+  const label = [menuItem?.name, variant?.name].filter(Boolean).join(" - ") || "Select item";
+
+  return {
+    discountedBase,
+    discount,
+    gross,
+    label,
+    quantity,
+    tax,
+    total,
+    unitPrice,
+  };
 }
 
 function defaultVariantFor(data: NewOrderFormProps["data"], menuItemId: string) {

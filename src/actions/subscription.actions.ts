@@ -113,7 +113,7 @@ const productServiceItemInputSchema = z.object({
   categoryId: idSchema,
   menuItemId: idSchema,
   variantId: idSchema,
-  quantity: z.coerce.number().positive("Quantity must be greater than zero.").max(99999),
+  quantity: z.coerce.number().int("Quantity must be a whole number.").positive("Quantity must be greater than zero.").max(99999),
   customerNote: optionalTextSchema(300),
   kitchenNote: optionalTextSchema(300),
   sortOrder: z.coerce.number().int().min(0).max(9999).default(0),

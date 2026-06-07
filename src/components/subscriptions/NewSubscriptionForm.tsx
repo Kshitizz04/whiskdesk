@@ -503,7 +503,7 @@ export function NewSubscriptionForm({ data }: NewSubscriptionFormProps) {
   }
 
   return (
-    <form className="mx-auto grid w-full max-w-5xl gap-4 px-4 py-5 md:px-8 md:py-8" onSubmit={submitSubscription}>
+    <form className="mx-auto grid w-full max-w-6xl gap-4 py-5 md:py-8" onSubmit={submitSubscription}>
       <div className="flex items-center justify-between gap-3">
         <Button onClick={() => router.push("/subscriptions")} type="button" variant="ghost">
           <ArrowLeft aria-hidden="true" className="size-4" />
@@ -842,7 +842,19 @@ function ProductServiceFields({
             <div className="grid gap-3 sm:grid-cols-3">
               <label className="grid gap-1.5">
                 <FieldLabel>Quantity</FieldLabel>
-                <input className={inputClasses()} min={0.001} onChange={(event) => updateLine(item.id, { ...item, quantity: event.target.value })} required step="0.001" type="number" value={item.quantity} />
+                <input
+                  className={inputClasses()}
+                  inputMode="numeric"
+                  onChange={(event) => {
+                    if (/^\d*$/.test(event.target.value)) {
+                      updateLine(item.id, { ...item, quantity: event.target.value });
+                    }
+                  }}
+                  pattern="[0-9]*"
+                  required
+                  type="text"
+                  value={item.quantity}
+                />
               </label>
               <SummaryPill label="Line value" value={formatINR(lineItemValue(data, item))} />
             </div>

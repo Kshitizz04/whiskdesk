@@ -28,6 +28,7 @@ import { cn, formatINR } from "@/lib/utils";
 
 type NewOrderFormProps = {
   data: Extract<OrderCreationData, { status: "authenticated" }>;
+  initialCustomerId?: string;
 };
 
 type AddressFormState = {
@@ -211,13 +212,16 @@ function AddressFields({
   );
 }
 
-export function NewOrderForm({ data }: NewOrderFormProps) {
+export function NewOrderForm({ data, initialCustomerId = "" }: NewOrderFormProps) {
   const router = useRouter();
   const tenantSettings = useTenantStore((state) => state.settings);
+  const initialCustomer = data.customers.find((customer) => customer.id === initialCustomerId) ?? null;
   const [customerMode, setCustomerMode] = useState<"existing" | "new">("existing");
-  const [selectedCustomerId, setSelectedCustomerId] = useState("");
+  const [selectedCustomerId, setSelectedCustomerId] = useState(initialCustomer?.id ?? "");
   const selectedCustomer = data.customers.find((customer) => customer.id === selectedCustomerId) ?? null;
-  const [selectedAddressId, setSelectedAddressId] = useState("");
+  const [selectedAddressId, setSelectedAddressId] = useState(
+    initialCustomer?.addresses.find((address) => address.isDefault)?.id ?? initialCustomer?.addresses[0]?.id ?? "",
+  );
   const [addingAddress, setAddingAddress] = useState(false);
   const [newAddress, setNewAddress] = useState<AddressFormState>(addressInitialState);
   const [newCustomerName, setNewCustomerName] = useState("");

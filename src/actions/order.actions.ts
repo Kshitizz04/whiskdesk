@@ -15,6 +15,8 @@ import {
   menuItemVariants,
   orderItems,
   orders,
+  paymentAllocations,
+  payments,
 } from "@/lib/db";
 import { assertRegularOrdersEnabled } from "@/lib/features/tenant-feature-access";
 import { ensureTenantForUser } from "@/lib/tenants/ensure-tenant";
@@ -103,6 +105,54 @@ const createOrderInputSchema = z.object({
 });
 
 export type CreateOrderInput = z.input<typeof createOrderInputSchema>;
+
+const orderCustomerSnapshotInputSchema = z.object({
+  id: idSchema,
+  name: z.string().trim().min(1).max(120),
+  phone: z.string().trim().min(1).max(30),
+  phoneNormalized: z.string().trim().min(1).max(30),
+});
+
+const orderAddressSnapshotInputSchema = addressInputSchema
+  .extend({
+    id: idSchema.optional(),
+  })
+  .optional()
+  .nullable();
+
+const updateLineItemInputSchema = lineItemInputSchema.extend({
+  id: idSchema.optional().nullable(),
+  menuItemSnapshot: z
+    .object({
+      menuItemId: idSchema.optional().nullable(),
+      variantId: idSchema.optional().nullable(),
+      itemName: z.string().trim().min(1).max(180),
+      variantName: optionalTextSchema(120),
+      categoryName: optionalTextSchema(120),
+      customFields: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])).optional(),
+    })
+    .optional()
+    .nullable(),
+  selectedOptionsSnapshot: z
+    .array(
+      z.object({
+        groupName: z.string().trim().min(1).max(120),
+        optionName: z.string().trim().min(1).max(120),
+        priceDelta: optionalTextSchema(30),
+      }),
+    )
+    .optional()
+    .nullable(),
+});
+
+const updateOrderInputSchema = createOrderInputSchema.omit({ customer: true, items: true, paymentStatus: true }).extend({
+  id: idSchema,
+  customerSnapshot: orderCustomerSnapshotInputSchema,
+  deliveryAddressSnapshot: orderAddressSnapshotInputSchema,
+  items: z.array(updateLineItemInputSchema).min(1, "Add at least one item."),
+});
+
+export type UpdateOrderInput = z.input<typeof updateOrderInputSchema>;
 
 type TenantCustomer = {
   id: string;
@@ -344,6 +394,60 @@ function addressSnapshot(address: TenantAddress | null) {
   };
 }
 
+function revalidateOrderPaths(orderId?: string, customerId?: string | null) {
+  revalidatePath("/orders");
+  revalidatePath("/payments");
+
+  if (orderId) {
+    revalidatePath(`/orders/${orderId}`);
+  }
+
+  if (customerId) {
+    revalidatePath(`/customers/${customerId}`);
+  }
+}
+
+async function successfulOrderPaymentTotal(tenantId: string, orderId: string) {
+  const rows = await db
+    .select({ amount: paymentAllocations.amount })
+    .from(paymentAllocations)
+    .innerJoin(
+      payments,
+      and(
+        eq(payments.tenantId, tenantId),
+        eq(payments.id, paymentAllocations.paymentId),
+        eq(payments.status, "successful"),
+      ),
+    )
+    .where(and(eq(paymentAllocations.tenantId, tenantId), eq(paymentAllocations.orderId, orderId)));
+
+  return rows.reduce((sum, row) => sum + Number(row.amount), 0);
+}
+
+function orderPaymentStatusFor(totalAmount: number, paidAmount: number) {
+  if (totalAmount <= 0 || paidAmount >= totalAmount) {
+    return "paid" as const;
+  }
+
+  if (paidAmount > 0) {
+    return "partial" as const;
+  }
+
+  return "unpaid" as const;
+}
+
+async function refreshOrderPaymentStatus(tenantId: string, orderId: string, totalAmount: number) {
+  const paidAmount = await successfulOrderPaymentTotal(tenantId, orderId);
+  const paymentStatus = orderPaymentStatusFor(totalAmount, paidAmount);
+
+  await db
+    .update(orders)
+    .set({ paymentStatus, updatedAt: new Date() })
+    .where(and(eq(orders.tenantId, tenantId), eq(orders.id, orderId)));
+
+  return paymentStatus;
+}
+
 export async function createOrder(input: CreateOrderInput) {
   await assertRegularOrdersEnabled();
   const tenantId = await getAuthenticatedTenantId();
@@ -549,7 +653,7 @@ export async function createOrder(input: CreateOrderInput) {
         return createdOrder;
       });
 
-      revalidatePath("/orders");
+      revalidateOrderPaths(order.id);
       return { id: order.id };
     } catch (error) {
       if (attempt < 5 && isUniqueOrderNumberError(error)) {
@@ -573,6 +677,243 @@ export async function createOrder(input: CreateOrderInput) {
   throw new Error("Order number could not be generated. Try again.");
 }
 
+export async function updateOrder(input: UpdateOrderInput) {
+  await assertRegularOrdersEnabled();
+  const tenantId = await getAuthenticatedTenantId();
+  const data = updateOrderInputSchema.parse(input);
+
+  const [existingOrder] = await db
+    .select({
+      id: orders.id,
+      customerId: orders.customerId,
+    })
+    .from(orders)
+    .where(and(eq(orders.tenantId, tenantId), eq(orders.id, data.id)))
+    .limit(1);
+
+  if (!existingOrder) {
+    throw new Error("Order was not found for this tenant.");
+  }
+
+  if (data.fulfillmentMode === "delivery" && !data.deliveryAddressSnapshot) {
+    throw new Error("Delivery orders require a delivery address snapshot.");
+  }
+
+  if (data.fulfillmentMode === "dine_in" && !data.dineInLabel) {
+    throw new Error("Dine-in orders require a table or dine-in label.");
+  }
+
+  const slot = await getTenantSlot(tenantId, data.slotId);
+  const variantsById = await getTenantVariants(
+    tenantId,
+    Array.from(new Set(data.items.map((item) => item.variantId))),
+  );
+
+  const normalizedItems = data.items.map((item) => {
+    const variant = variantsById.get(item.variantId);
+
+    if (!variant || variant.menuItemId !== item.menuItemId || variant.categoryId !== item.categoryId) {
+      throw new Error("One or more order items are no longer available.");
+    }
+
+    return { input: item, variant, totals: lineTotalFor(item, variant) };
+  });
+
+  const subtotalAmount = normalizedItems.reduce((sum, item) => sum + item.totals.gross, 0);
+  const discountAmount = data.items.reduce((sum, item) => sum + item.discountAmount, 0);
+  const taxAmount = normalizedItems.reduce((sum, item) => sum + item.totals.taxAmount, 0);
+  const totalAmount = normalizedItems.reduce((sum, item) => sum + item.totals.lineTotal, 0);
+
+  await db.transaction(async (tx) => {
+    await tx
+      .update(orders)
+      .set({
+        source: data.source,
+        fulfillmentMode: data.fulfillmentMode,
+        status: data.status,
+        scheduledDate: data.scheduledDate,
+        slotId: slot?.id ?? null,
+        slotName: slot?.name ?? null,
+        slotStartTime: slot?.startTime ?? null,
+        slotEndTime: slot?.endTime ?? null,
+        requestedTime: data.requestedTime,
+        customerName: data.customerSnapshot.name,
+        customerPhone: data.customerSnapshot.phone,
+        customerPhoneNormalized: data.customerSnapshot.phoneNormalized,
+        customerSnapshot: data.customerSnapshot,
+        deliveryAddressSnapshot: data.fulfillmentMode === "delivery" ? data.deliveryAddressSnapshot : null,
+        dineInLabel: data.fulfillmentMode === "dine_in" ? data.dineInLabel : null,
+        partySize: data.fulfillmentMode === "dine_in" ? data.partySize ?? null : null,
+        subtotalAmount: toMoneyValue(subtotalAmount),
+        discountAmount: toMoneyValue(discountAmount),
+        taxAmount: toMoneyValue(taxAmount),
+        totalAmount: toMoneyValue(totalAmount),
+        notes: data.notes,
+        internalNotes: data.internalNotes,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(orders.tenantId, tenantId), eq(orders.id, data.id)));
+
+    await tx.delete(orderItems).where(and(eq(orderItems.tenantId, tenantId), eq(orderItems.orderId, data.id)));
+
+    await tx.insert(orderItems).values(
+      normalizedItems.map(({ input: item, variant, totals }) => ({
+        tenantId,
+        orderId: data.id,
+        menuItemId: variant.menuItemId,
+        variantId: variant.variantId,
+        categoryId: variant.categoryId,
+        itemName: item.menuItemSnapshot?.itemName ?? variant.itemName,
+        variantName: item.menuItemSnapshot?.variantName ?? variant.variantName,
+        categoryName: item.menuItemSnapshot?.categoryName ?? variant.categoryName,
+        pricingUnit: variant.pricingUnit,
+        quantity: item.quantity.toFixed(3),
+        unitPrice: variant.price,
+        discountAmount: toMoneyValue(item.discountAmount),
+        taxRateSnapshot: toMoneyValue(item.taxRate),
+        taxAmount: toMoneyValue(totals.taxAmount),
+        lineTotal: toMoneyValue(totals.lineTotal),
+        selectedOptionsSnapshot: (item.selectedOptionsSnapshot ?? []).map((option) => ({
+          groupName: option.groupName,
+          optionName: option.optionName,
+          priceDelta: option.priceDelta ?? undefined,
+        })),
+        menuItemSnapshot: item.menuItemSnapshot ?? {
+          menuItemId: variant.menuItemId,
+          variantId: variant.variantId,
+          itemName: variant.itemName,
+          variantName: variant.variantName,
+          categoryName: variant.categoryName,
+        },
+        customerNote: item.customerNote,
+        kitchenNote: item.kitchenNote,
+      })),
+    );
+  });
+
+  const paymentStatus = await refreshOrderPaymentStatus(tenantId, data.id, totalAmount);
+  revalidateOrderPaths(data.id, existingOrder.customerId);
+
+  return { id: data.id, paymentStatus };
+}
+
+export async function refreshOrderCustomerSnapshot(id: string) {
+  await assertRegularOrdersEnabled();
+  const tenantId = await getAuthenticatedTenantId();
+  const orderId = idSchema.parse(id);
+
+  const [order] = await db
+    .select({
+      id: orders.id,
+      customerId: orders.customerId,
+    })
+    .from(orders)
+    .where(and(eq(orders.tenantId, tenantId), eq(orders.id, orderId)))
+    .limit(1);
+
+  if (!order) {
+    throw new Error("Order was not found for this tenant.");
+  }
+
+  const customer = await getExistingCustomer(tenantId, order.customerId);
+
+  await db
+    .update(orders)
+    .set({
+      customerName: customer.name,
+      customerPhone: customer.phone,
+      customerPhoneNormalized: customer.phoneNormalized,
+      customerSnapshot: customer,
+      updatedAt: new Date(),
+    })
+    .where(and(eq(orders.tenantId, tenantId), eq(orders.id, orderId)));
+
+  revalidateOrderPaths(orderId, customer.id);
+  return { id: orderId };
+}
+
+export async function refreshOrderAddressSnapshot(id: string) {
+  await assertRegularOrdersEnabled();
+  const tenantId = await getAuthenticatedTenantId();
+  const orderId = idSchema.parse(id);
+
+  const [order] = await db
+    .select({
+      id: orders.id,
+      addressId: orders.addressId,
+      customerId: orders.customerId,
+    })
+    .from(orders)
+    .where(and(eq(orders.tenantId, tenantId), eq(orders.id, orderId)))
+    .limit(1);
+
+  if (!order) {
+    throw new Error("Order was not found for this tenant.");
+  }
+
+  if (!order.addressId) {
+    throw new Error("Order does not have a live address link.");
+  }
+
+  const address = await getExistingAddress(tenantId, order.customerId, order.addressId);
+
+  await db
+    .update(orders)
+    .set({ deliveryAddressSnapshot: addressSnapshot(address), updatedAt: new Date() })
+    .where(and(eq(orders.tenantId, tenantId), eq(orders.id, orderId)));
+
+  revalidateOrderPaths(orderId, order.customerId);
+  return { id: orderId };
+}
+
+export async function refreshOrderItemMenuSnapshot(orderIdInput: string, orderItemIdInput: string) {
+  await assertRegularOrdersEnabled();
+  const tenantId = await getAuthenticatedTenantId();
+  const orderId = idSchema.parse(orderIdInput);
+  const orderItemId = idSchema.parse(orderItemIdInput);
+
+  const [item] = await db
+    .select({
+      id: orderItems.id,
+      menuItemId: orderItems.menuItemId,
+      variantId: orderItems.variantId,
+      categoryId: orderItems.categoryId,
+    })
+    .from(orderItems)
+    .where(and(eq(orderItems.tenantId, tenantId), eq(orderItems.orderId, orderId), eq(orderItems.id, orderItemId)))
+    .limit(1);
+
+  if (!item?.variantId || !item.menuItemId || !item.categoryId) {
+    throw new Error("Order item does not have a live menu link.");
+  }
+
+  const variants = await getTenantVariants(tenantId, [item.variantId]);
+  const variant = variants.get(item.variantId);
+
+  if (!variant || variant.menuItemId !== item.menuItemId || variant.categoryId !== item.categoryId) {
+    throw new Error("Menu item is no longer available.");
+  }
+
+  await db
+    .update(orderItems)
+    .set({
+      itemName: variant.itemName,
+      variantName: variant.variantName,
+      categoryName: variant.categoryName,
+      menuItemSnapshot: {
+        menuItemId: variant.menuItemId,
+        variantId: variant.variantId,
+        itemName: variant.itemName,
+        variantName: variant.variantName,
+        categoryName: variant.categoryName,
+      },
+    })
+    .where(and(eq(orderItems.tenantId, tenantId), eq(orderItems.orderId, orderId), eq(orderItems.id, orderItemId)));
+
+  revalidateOrderPaths(orderId);
+  return { id: orderItemId };
+}
+
 export async function deleteOrder(id: string) {
   await assertRegularOrdersEnabled();
   const tenantId = await getAuthenticatedTenantId();
@@ -587,6 +928,6 @@ export async function deleteOrder(id: string) {
     throw new Error("Order was not found for this tenant.");
   }
 
-  revalidatePath("/orders");
+  revalidateOrderPaths(order.id);
   return { id: order.id };
 }

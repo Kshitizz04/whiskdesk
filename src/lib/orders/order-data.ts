@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, asc, count, desc, eq, gte, ilike, lte, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, ilike, inArray, lte, or } from "drizzle-orm";
 
 import { getCurrentTenantId, getCurrentUser } from "@/lib/auth/session";
 import {
@@ -11,7 +11,12 @@ import {
   menuCategories,
   menuItems,
   menuItemVariants,
+  orderItems,
   orders,
+  paymentAllocations,
+  payments,
+  subscriptionCharges,
+  subscriptions,
 } from "@/lib/db";
 import {
   fulfillmentModeOptions,
@@ -146,6 +151,115 @@ export type OrderManagementData =
       slots: [];
       total: 0;
     };
+
+export type OrderDetail = {
+  id: string;
+  orderNumber: string;
+  customerId: string;
+  source: OrderSource;
+  fulfillmentMode: FulfillmentMode;
+  status: OrderStatus;
+  scheduledDate: string;
+  slotId: string | null;
+  slotName: string | null;
+  slotStartTime: string | null;
+  slotEndTime: string | null;
+  requestedTime: string | null;
+  customerName: string;
+  customerPhone: string;
+  customerPhoneNormalized: string;
+  customerSnapshot: {
+    id: string;
+    name: string;
+    phone: string;
+    phoneNormalized: string;
+  };
+  addressId: string | null;
+  deliveryAddressSnapshot: {
+    id?: string;
+    label?: string;
+    recipientName?: string | null;
+    phone?: string | null;
+    line1: string;
+    line2?: string | null;
+    landmark?: string | null;
+    city?: string | null;
+    state?: string | null;
+    pincode?: string | null;
+    deliveryInstructions?: string | null;
+  } | null;
+  dineInLabel: string | null;
+  partySize: number | null;
+  subtotalAmount: string;
+  discountAmount: string;
+  packagingAmount: string;
+  deliveryAmount: string;
+  taxAmount: string;
+  roundingAmount: string;
+  totalAmount: string;
+  paymentStatus: OrderPaymentStatus;
+  notes: string | null;
+  internalNotes: string | null;
+  placedAt: Date;
+  createdAt: Date;
+  updatedAt: Date;
+  customer: {
+    id: string;
+    name: string;
+    phone: string;
+    whatsappPhone: string | null;
+  };
+  items: {
+    id: string;
+    categoryId: string | null;
+    categoryName: string | null;
+    customerNote: string | null;
+    discountAmount: string;
+    itemName: string;
+    kitchenNote: string | null;
+    lineTotal: string;
+    menuItemId: string | null;
+    menuItemSnapshot: Record<string, unknown> | null;
+    pricingUnit: string;
+    quantity: string;
+    selectedOptionsSnapshot: Record<string, unknown>[] | null;
+    taxAmount: string;
+    taxRateSnapshot: string | null;
+    unitPrice: string;
+    variantId: string | null;
+    variantName: string | null;
+  }[];
+  allocations: {
+    id: string;
+    amount: string;
+    paymentId: string;
+    paymentAmount: string;
+    paymentMethod: string;
+    paymentStatus: string;
+    paidAt: Date | null;
+  }[];
+  availablePayments: {
+    id: string;
+    amount: string;
+    method: string;
+    status: string;
+    paidAt: Date | null;
+    unallocatedAmount: string;
+  }[];
+  movableAllocations: {
+    id: string;
+    amount: string;
+    paymentId: string;
+    paymentAmount: string;
+    paymentStatus: string;
+    targetLabel: string;
+    targetType: "order" | "subscriptionCharge";
+  }[];
+  menuCategories: OrderMenuCategoryOption[];
+  menuItems: OrderMenuItemOption[];
+  menuVariants: OrderMenuVariantOption[];
+  slots: OrderSlotOption[];
+} | null;
 
 const defaultFilters: OrderListFilters = {
   createdFrom: "",
@@ -505,7 +619,7 @@ export async function getOrderCreationData(): Promise<OrderCreationData> {
   };
 }
 
-export async function getTenantOrder(orderId: string) {
+export async function getTenantOrder(orderId: string): Promise<OrderDetail> {
   const auth = await getAuthenticatedTenant();
 
   if (auth.status !== "authenticated") {
@@ -516,12 +630,274 @@ export async function getTenantOrder(orderId: string) {
     .select({
       id: orders.id,
       orderNumber: orders.orderNumber,
+      customerId: orders.customerId,
+      source: orders.source,
+      fulfillmentMode: orders.fulfillmentMode,
       customerName: orders.customerName,
+      customerPhone: orders.customerPhone,
+      customerPhoneNormalized: orders.customerPhoneNormalized,
+      customerSnapshot: orders.customerSnapshot,
+      addressId: orders.addressId,
+      deliveryAddressSnapshot: orders.deliveryAddressSnapshot,
+      dineInLabel: orders.dineInLabel,
+      partySize: orders.partySize,
       status: orders.status,
+      scheduledDate: orders.scheduledDate,
+      slotId: orders.slotId,
+      slotName: orders.slotName,
+      slotStartTime: orders.slotStartTime,
+      slotEndTime: orders.slotEndTime,
+      requestedTime: orders.requestedTime,
+      subtotalAmount: orders.subtotalAmount,
+      discountAmount: orders.discountAmount,
+      packagingAmount: orders.packagingAmount,
+      deliveryAmount: orders.deliveryAmount,
+      taxAmount: orders.taxAmount,
+      roundingAmount: orders.roundingAmount,
+      totalAmount: orders.totalAmount,
+      paymentStatus: orders.paymentStatus,
+      notes: orders.notes,
+      internalNotes: orders.internalNotes,
+      placedAt: orders.placedAt,
+      createdAt: orders.createdAt,
+      updatedAt: orders.updatedAt,
+      currentCustomerName: customers.name,
+      currentCustomerPhone: customers.phone,
+      currentCustomerWhatsappPhone: customers.whatsappPhone,
     })
     .from(orders)
+    .innerJoin(customers, and(eq(customers.tenantId, auth.tenantId), eq(customers.id, orders.customerId)))
     .where(and(eq(orders.tenantId, auth.tenantId), eq(orders.id, orderId)))
     .limit(1);
 
-  return order ?? null;
+  if (!order) {
+    return null;
+  }
+
+  const [itemRows, allocationRows, customerPaymentRows, slots, categoryRows, itemOptionRows, variantRows] = await Promise.all([
+    db
+      .select({
+        id: orderItems.id,
+        categoryId: orderItems.categoryId,
+        categoryName: orderItems.categoryName,
+        customerNote: orderItems.customerNote,
+        discountAmount: orderItems.discountAmount,
+        itemName: orderItems.itemName,
+        kitchenNote: orderItems.kitchenNote,
+        lineTotal: orderItems.lineTotal,
+        menuItemId: orderItems.menuItemId,
+        menuItemSnapshot: orderItems.menuItemSnapshot,
+        pricingUnit: orderItems.pricingUnit,
+        quantity: orderItems.quantity,
+        selectedOptionsSnapshot: orderItems.selectedOptionsSnapshot,
+        taxAmount: orderItems.taxAmount,
+        taxRateSnapshot: orderItems.taxRateSnapshot,
+        unitPrice: orderItems.unitPrice,
+        variantId: orderItems.variantId,
+        variantName: orderItems.variantName,
+      })
+      .from(orderItems)
+      .where(and(eq(orderItems.tenantId, auth.tenantId), eq(orderItems.orderId, order.id)))
+      .orderBy(asc(orderItems.itemName)),
+    db
+      .select({
+        id: paymentAllocations.id,
+        amount: paymentAllocations.amount,
+        paymentId: payments.id,
+        paymentAmount: payments.amount,
+        paymentMethod: payments.method,
+        paymentStatus: payments.status,
+        paidAt: payments.paidAt,
+      })
+      .from(paymentAllocations)
+      .innerJoin(payments, and(eq(payments.tenantId, auth.tenantId), eq(payments.id, paymentAllocations.paymentId)))
+      .where(and(eq(paymentAllocations.tenantId, auth.tenantId), eq(paymentAllocations.orderId, order.id)))
+      .orderBy(desc(paymentAllocations.createdAt)),
+    db
+      .select({
+        id: payments.id,
+        amount: payments.amount,
+        method: payments.method,
+        status: payments.status,
+        paidAt: payments.paidAt,
+      })
+      .from(payments)
+      .where(and(eq(payments.tenantId, auth.tenantId), eq(payments.customerId, order.customerId)))
+      .orderBy(desc(payments.createdAt)),
+    getActiveSlots(auth.tenantId),
+    db
+      .select({ id: menuCategories.id, name: menuCategories.name })
+      .from(menuCategories)
+      .where(and(eq(menuCategories.tenantId, auth.tenantId), eq(menuCategories.isActive, true)))
+      .orderBy(asc(menuCategories.sortOrder), asc(menuCategories.name)),
+    db
+      .select({
+        id: menuItems.id,
+        categoryId: menuItems.categoryId,
+        categoryName: menuCategories.name,
+        name: menuItems.name,
+        description: menuItems.description,
+      })
+      .from(menuItems)
+      .innerJoin(
+        menuCategories,
+        and(
+          eq(menuCategories.tenantId, auth.tenantId),
+          eq(menuCategories.id, menuItems.categoryId),
+          eq(menuCategories.isActive, true),
+        ),
+      )
+      .where(and(eq(menuItems.tenantId, auth.tenantId), eq(menuItems.isActive, true)))
+      .orderBy(asc(menuCategories.sortOrder), asc(menuItems.sortOrder), asc(menuItems.name)),
+    db
+      .select({
+        id: menuItemVariants.id,
+        menuItemId: menuItemVariants.menuItemId,
+        name: menuItemVariants.name,
+        price: menuItemVariants.price,
+        pricingUnit: menuItemVariants.pricingUnit,
+        isDefault: menuItemVariants.isDefault,
+      })
+      .from(menuItemVariants)
+      .innerJoin(
+        menuItems,
+        and(
+          eq(menuItems.tenantId, auth.tenantId),
+          eq(menuItems.id, menuItemVariants.menuItemId),
+          eq(menuItems.isActive, true),
+        ),
+      )
+      .where(and(eq(menuItemVariants.tenantId, auth.tenantId), eq(menuItemVariants.isActive, true)))
+      .orderBy(desc(menuItemVariants.isDefault), asc(menuItemVariants.sortOrder), asc(menuItemVariants.name)),
+  ]);
+
+  const customerPaymentIds = customerPaymentRows.map((payment) => payment.id);
+  const customerAllocationRows =
+    customerPaymentIds.length === 0
+      ? []
+      : await db
+          .select({
+            id: paymentAllocations.id,
+            amount: paymentAllocations.amount,
+            orderId: paymentAllocations.orderId,
+            paymentId: paymentAllocations.paymentId,
+            subscriptionChargeId: paymentAllocations.subscriptionChargeId,
+          })
+          .from(paymentAllocations)
+          .where(and(eq(paymentAllocations.tenantId, auth.tenantId), inArray(paymentAllocations.paymentId, customerPaymentIds)));
+  const allocatedByPayment = new Map<string, number>();
+
+  for (const allocation of customerAllocationRows) {
+    allocatedByPayment.set(allocation.paymentId, (allocatedByPayment.get(allocation.paymentId) ?? 0) + Number(allocation.amount));
+  }
+
+  const movableRows = customerAllocationRows.filter((allocation) => allocation.orderId !== order.id);
+  const movableOrderIds = Array.from(new Set(movableRows.map((allocation) => allocation.orderId).filter((id): id is string => Boolean(id))));
+  const movableChargeIds = Array.from(
+    new Set(movableRows.map((allocation) => allocation.subscriptionChargeId).filter((id): id is string => Boolean(id))),
+  );
+  const [movableOrders, movableCharges] = await Promise.all([
+    movableOrderIds.length === 0
+      ? []
+      : db
+          .select({ id: orders.id, orderNumber: orders.orderNumber })
+          .from(orders)
+          .where(and(eq(orders.tenantId, auth.tenantId), inArray(orders.id, movableOrderIds))),
+    movableChargeIds.length === 0
+      ? []
+      : db
+          .select({
+            id: subscriptionCharges.id,
+            periodStartDate: subscriptionCharges.periodStartDate,
+            periodEndDate: subscriptionCharges.periodEndDate,
+            subscriptionNumber: subscriptions.subscriptionNumber,
+          })
+          .from(subscriptionCharges)
+          .innerJoin(
+            subscriptions,
+            and(eq(subscriptions.tenantId, auth.tenantId), eq(subscriptions.id, subscriptionCharges.subscriptionId)),
+          )
+          .where(and(eq(subscriptionCharges.tenantId, auth.tenantId), inArray(subscriptionCharges.id, movableChargeIds))),
+  ]);
+  const orderLabelById = new Map(movableOrders.map((row) => [row.id, row.orderNumber]));
+  const chargeLabelById = new Map(
+    movableCharges.map((row) => [
+      row.id,
+      `${row.subscriptionNumber} ${row.periodStartDate} to ${row.periodEndDate}`,
+    ]),
+  );
+  const paymentById = new Map(customerPaymentRows.map((payment) => [payment.id, payment]));
+
+  return {
+    id: order.id,
+    orderNumber: order.orderNumber,
+    customerId: order.customerId,
+    source: order.source,
+    fulfillmentMode: order.fulfillmentMode,
+    status: order.status,
+    scheduledDate: order.scheduledDate,
+    slotId: order.slotId,
+    slotName: order.slotName,
+    slotStartTime: order.slotStartTime,
+    slotEndTime: order.slotEndTime,
+    requestedTime: order.requestedTime,
+    customerName: order.customerName,
+    customerPhone: order.customerPhone,
+    customerPhoneNormalized: order.customerPhoneNormalized,
+    customerSnapshot: order.customerSnapshot,
+    addressId: order.addressId,
+    deliveryAddressSnapshot: order.deliveryAddressSnapshot,
+    dineInLabel: order.dineInLabel,
+    partySize: order.partySize,
+    subtotalAmount: order.subtotalAmount,
+    discountAmount: order.discountAmount,
+    packagingAmount: order.packagingAmount,
+    deliveryAmount: order.deliveryAmount,
+    taxAmount: order.taxAmount,
+    roundingAmount: order.roundingAmount,
+    totalAmount: order.totalAmount,
+    paymentStatus: order.paymentStatus,
+    notes: order.notes,
+    internalNotes: order.internalNotes,
+    placedAt: order.placedAt,
+    createdAt: order.createdAt,
+    updatedAt: order.updatedAt,
+    customer: {
+      id: order.customerId,
+      name: order.currentCustomerName,
+      phone: order.currentCustomerPhone,
+      whatsappPhone: order.currentCustomerWhatsappPhone,
+    },
+    items: itemRows.map((item) => ({
+      ...item,
+      menuItemSnapshot: item.menuItemSnapshot as Record<string, unknown> | null,
+      selectedOptionsSnapshot: item.selectedOptionsSnapshot as Record<string, unknown>[] | null,
+    })),
+    allocations: allocationRows,
+    availablePayments: customerPaymentRows
+      .map((payment) => ({
+        ...payment,
+        unallocatedAmount: (Number(payment.amount) - (allocatedByPayment.get(payment.id) ?? 0)).toFixed(2),
+      }))
+      .filter((payment) => Number(payment.unallocatedAmount) > 0),
+    movableAllocations: movableRows.map((allocation) => {
+      const payment = paymentById.get(allocation.paymentId);
+
+      return {
+        id: allocation.id,
+        amount: allocation.amount,
+        paymentId: allocation.paymentId,
+        paymentAmount: payment?.amount ?? "0.00",
+        paymentStatus: payment?.status ?? "pending",
+        targetLabel: allocation.orderId
+          ? orderLabelById.get(allocation.orderId) ?? "Order"
+          : chargeLabelById.get(allocation.subscriptionChargeId ?? "") ?? "Subscription charge",
+        targetType: allocation.orderId ? "order" : "subscriptionCharge",
+      };
+    }),
+    menuCategories: categoryRows,
+    menuItems: itemOptionRows,
+    menuVariants: variantRows,
+    slots,
+  };
 }

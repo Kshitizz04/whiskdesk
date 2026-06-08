@@ -3,7 +3,7 @@ import "server-only";
 import { and, asc, count, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 
 import { getCurrentTenantId, getCurrentUser } from "@/lib/auth/session";
-import { customerAddresses, customers, db } from "@/lib/db";
+import { customerAddresses, customers, db, orders, payments, subscriptionCharges, subscriptions } from "@/lib/db";
 import { ensureTenantForUser } from "@/lib/tenants/ensure-tenant";
 
 export type CustomerListFilters = {
@@ -85,6 +85,38 @@ export type CustomerDetail = {
   updatedAt: Date;
   whatsappPhone: string | null;
   addresses: CustomerDetailAddress[];
+  orders: {
+    id: string;
+    orderNumber: string;
+    paymentStatus: string;
+    scheduledDate: string;
+    status: string;
+    totalAmount: string;
+  }[];
+  payments: {
+    id: string;
+    amount: string;
+    method: string;
+    paidAt: Date | null;
+    status: string;
+  }[];
+  subscriptions: {
+    id: string;
+    subscriptionNumber: string;
+    status: string;
+    startDate: string;
+    endDate: string;
+    totalAmount: string;
+  }[];
+  subscriptionCharges: {
+    id: string;
+    amount: string;
+    periodStartDate: string;
+    periodEndDate: string;
+    status: string;
+    subscriptionId: string;
+    subscriptionNumber: string;
+  }[];
 };
 
 const defaultFilters: CustomerListFilters = {
@@ -381,6 +413,61 @@ export async function getTenantCustomer(customerId: string): Promise<CustomerDet
     .from(customerAddresses)
     .where(and(eq(customerAddresses.tenantId, tenantId), eq(customerAddresses.customerId, customer.id)))
     .orderBy(desc(customerAddresses.isDefault), asc(customerAddresses.label), asc(customerAddresses.createdAt));
+  const [orderRows, paymentRows, subscriptionRows, chargeRows] = await Promise.all([
+    db
+      .select({
+        id: orders.id,
+        orderNumber: orders.orderNumber,
+        paymentStatus: orders.paymentStatus,
+        scheduledDate: orders.scheduledDate,
+        status: orders.status,
+        totalAmount: orders.totalAmount,
+      })
+      .from(orders)
+      .where(and(eq(orders.tenantId, tenantId), eq(orders.customerId, customer.id)))
+      .orderBy(desc(orders.createdAt))
+      .limit(12),
+    db
+      .select({
+        id: payments.id,
+        amount: payments.amount,
+        method: payments.method,
+        paidAt: payments.paidAt,
+        status: payments.status,
+      })
+      .from(payments)
+      .where(and(eq(payments.tenantId, tenantId), eq(payments.customerId, customer.id)))
+      .orderBy(desc(payments.createdAt))
+      .limit(12),
+    db
+      .select({
+        id: subscriptions.id,
+        subscriptionNumber: subscriptions.subscriptionNumber,
+        status: subscriptions.status,
+        startDate: subscriptions.startDate,
+        endDate: subscriptions.endDate,
+        totalAmount: subscriptions.totalAmount,
+      })
+      .from(subscriptions)
+      .where(and(eq(subscriptions.tenantId, tenantId), eq(subscriptions.customerId, customer.id)))
+      .orderBy(desc(subscriptions.createdAt))
+      .limit(12),
+    db
+      .select({
+        id: subscriptionCharges.id,
+        amount: subscriptionCharges.amount,
+        periodStartDate: subscriptionCharges.periodStartDate,
+        periodEndDate: subscriptionCharges.periodEndDate,
+        status: subscriptionCharges.status,
+        subscriptionId: subscriptionCharges.subscriptionId,
+        subscriptionNumber: subscriptions.subscriptionNumber,
+      })
+      .from(subscriptionCharges)
+      .innerJoin(subscriptions, and(eq(subscriptions.tenantId, tenantId), eq(subscriptions.id, subscriptionCharges.subscriptionId)))
+      .where(and(eq(subscriptionCharges.tenantId, tenantId), eq(subscriptionCharges.customerId, customer.id)))
+      .orderBy(desc(subscriptionCharges.periodStartDate))
+      .limit(12),
+  ]);
 
   return {
     id: customer.id,
@@ -393,5 +480,9 @@ export async function getTenantCustomer(customerId: string): Promise<CustomerDet
     tags: customer.tags ?? [],
     updatedAt: customer.updatedAt,
     whatsappPhone: customer.whatsappPhone,
+    orders: orderRows,
+    payments: paymentRows,
+    subscriptions: subscriptionRows,
+    subscriptionCharges: chargeRows,
   };
 }

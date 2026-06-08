@@ -38,6 +38,7 @@ import { useTenantStore } from "@/store/tenant.store";
 
 type NewSubscriptionFormProps = {
   data: Extract<SubscriptionCreationData, { status: "authenticated" }>;
+  initialCustomerId?: string;
 };
 
 type AddressFormState = {
@@ -208,7 +209,7 @@ function AddressFields({
   );
 }
 
-export function NewSubscriptionForm({ data }: NewSubscriptionFormProps) {
+export function NewSubscriptionForm({ data, initialCustomerId = "" }: NewSubscriptionFormProps) {
   const router = useRouter();
   const tenantSettings = useTenantStore((state) => state.settings);
   const sourceOptions = useMemo(() => {
@@ -222,10 +223,13 @@ export function NewSubscriptionForm({ data }: NewSubscriptionFormProps) {
     return options;
   }, [data.allowPlanSubscriptions, data.allowProductSubscriptions, data.menuVariants.length, data.plans]);
   const initialSource = (sourceOptions[0]?.value as SubscriptionServiceSource | undefined) ?? "product";
+  const initialCustomer = data.customers.find((customer) => customer.id === initialCustomerId) ?? null;
   const [customerMode, setCustomerMode] = useState<"existing" | "new">("existing");
-  const [selectedCustomerId, setSelectedCustomerId] = useState("");
+  const [selectedCustomerId, setSelectedCustomerId] = useState(initialCustomer?.id ?? "");
   const selectedCustomer = data.customers.find((customer) => customer.id === selectedCustomerId) ?? null;
-  const [selectedAddressId, setSelectedAddressId] = useState("");
+  const [selectedAddressId, setSelectedAddressId] = useState(
+    initialCustomer?.addresses.find((address) => address.isDefault)?.id ?? initialCustomer?.addresses[0]?.id ?? "",
+  );
   const [addingAddress, setAddingAddress] = useState(false);
   const [newAddress, setNewAddress] = useState<AddressFormState>(addressInitialState);
   const [newCustomerName, setNewCustomerName] = useState("");

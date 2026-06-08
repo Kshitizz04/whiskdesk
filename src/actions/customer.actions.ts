@@ -54,6 +54,33 @@ const createCustomerInputSchema = z.object({
 
 export type CreateCustomerInput = z.input<typeof createCustomerInputSchema>;
 
+const updateCustomerInputSchema = createCustomerInputSchema.omit({ address: true }).extend({
+  id: idSchema,
+});
+
+export type UpdateCustomerInput = z.input<typeof updateCustomerInputSchema>;
+
+const customerAddressInputSchema = z.object({
+  city: optionalTextSchema(100),
+  deliveryInstructions: optionalTextSchema(500),
+  isDefault: z.boolean().default(false),
+  label: z.string().trim().min(1, "Address label is required.").max(60).default("Home"),
+  landmark: optionalTextSchema(160),
+  line1: z.string().trim().min(1, "Address line 1 is required.").max(200),
+  line2: optionalTextSchema(200),
+  phone: optionalTextSchema(30),
+  pincode: optionalTextSchema(20),
+  recipientName: optionalTextSchema(120),
+  state: optionalTextSchema(100),
+});
+
+const upsertCustomerAddressInputSchema = customerAddressInputSchema.extend({
+  addressId: idSchema.optional().nullable(),
+  customerId: idSchema,
+});
+
+export type UpsertCustomerAddressInput = z.input<typeof upsertCustomerAddressInputSchema>;
+
 async function getAuthenticatedTenantId() {
   const user = await getCurrentUser();
 
@@ -156,6 +183,14 @@ async function linkedCustomerRecords(tenantId: string, customerId: string) {
   };
 }
 
+function revalidateCustomerPaths(customerId?: string) {
+  revalidatePath("/customers");
+
+  if (customerId) {
+    revalidatePath(`/customers/${customerId}`);
+  }
+}
+
 export async function createCustomer(input: CreateCustomerInput) {
   const tenantId = await getAuthenticatedTenantId();
   const data = createCustomerInputSchema.parse(input);
@@ -209,7 +244,7 @@ export async function createCustomer(input: CreateCustomerInput) {
       return createdCustomer;
     });
 
-    revalidatePath("/customers");
+    revalidateCustomerPaths(customer.id);
     return { id: customer.id };
   } catch (error) {
     const message = errorText(error);
@@ -220,6 +255,184 @@ export async function createCustomer(input: CreateCustomerInput) {
 
     throw new Error("Customer could not be saved. Check the details and try again.");
   }
+}
+
+export async function updateCustomer(input: UpdateCustomerInput) {
+  const tenantId = await getAuthenticatedTenantId();
+  const data = updateCustomerInputSchema.parse(input);
+  const tags = normalizeTags(data.tags);
+
+  try {
+    const [customer] = await db
+      .update(customers)
+      .set({
+        name: data.name,
+        notes: data.notes,
+        phone: data.phone,
+        phoneNormalized: normalizePhone(data.phone),
+        tags: tags.length > 0 ? tags : null,
+        updatedAt: new Date(),
+        whatsappPhone: data.whatsappPhone,
+      })
+      .where(and(eq(customers.tenantId, tenantId), eq(customers.id, data.id)))
+      .returning({ id: customers.id });
+
+    if (!customer) {
+      throw new Error("Customer was not found for this tenant.");
+    }
+
+    revalidateCustomerPaths(customer.id);
+    return { id: customer.id };
+  } catch (error) {
+    const message = errorText(error);
+
+    if (message.includes("duplicate") || message.includes("customers_tenant_phone_normalized_idx")) {
+      throw new Error("A customer with this phone number already exists.");
+    }
+
+    throw new Error("Customer could not be updated. Check the details and try again.");
+  }
+}
+
+export async function upsertCustomerAddress(input: UpsertCustomerAddressInput) {
+  const tenantId = await getAuthenticatedTenantId();
+  const data = upsertCustomerAddressInputSchema.parse(input);
+
+  const [customer] = await db
+    .select({ id: customers.id })
+    .from(customers)
+    .where(and(eq(customers.tenantId, tenantId), eq(customers.id, data.customerId)))
+    .limit(1);
+
+  if (!customer) {
+    throw new Error("Customer was not found for this tenant.");
+  }
+
+  const result = await db.transaction(async (tx) => {
+    if (data.isDefault) {
+      await tx
+        .update(customerAddresses)
+        .set({ isDefault: false, updatedAt: new Date() })
+        .where(and(eq(customerAddresses.tenantId, tenantId), eq(customerAddresses.customerId, data.customerId)));
+    }
+
+    if (data.addressId) {
+      const [address] = await tx
+        .update(customerAddresses)
+        .set({
+          city: data.city,
+          deliveryInstructions: data.deliveryInstructions,
+          isDefault: data.isDefault,
+          label: data.label,
+          landmark: data.landmark,
+          line1: data.line1,
+          line2: data.line2,
+          phone: data.phone,
+          pincode: data.pincode,
+          recipientName: data.recipientName,
+          state: data.state,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(customerAddresses.tenantId, tenantId),
+            eq(customerAddresses.customerId, data.customerId),
+            eq(customerAddresses.id, data.addressId),
+          ),
+        )
+        .returning({ id: customerAddresses.id });
+
+      if (!address) {
+        throw new Error("Address was not found for this customer.");
+      }
+
+      return address;
+    }
+
+    const [address] = await tx
+      .insert(customerAddresses)
+      .values({
+        tenantId,
+        customerId: data.customerId,
+        city: data.city,
+        deliveryInstructions: data.deliveryInstructions,
+        isDefault: data.isDefault,
+        label: data.label,
+        landmark: data.landmark,
+        line1: data.line1,
+        line2: data.line2,
+        phone: data.phone,
+        pincode: data.pincode,
+        recipientName: data.recipientName,
+        state: data.state,
+      })
+      .returning({ id: customerAddresses.id });
+
+    return address;
+  });
+
+  revalidateCustomerPaths(data.customerId);
+  return { id: result.id };
+}
+
+export async function setDefaultCustomerAddress(customerIdInput: string, addressIdInput: string) {
+  const tenantId = await getAuthenticatedTenantId();
+  const customerId = idSchema.parse(customerIdInput);
+  const addressId = idSchema.parse(addressIdInput);
+
+  const [address] = await db
+    .select({ id: customerAddresses.id })
+    .from(customerAddresses)
+    .where(
+      and(
+        eq(customerAddresses.tenantId, tenantId),
+        eq(customerAddresses.customerId, customerId),
+        eq(customerAddresses.id, addressId),
+      ),
+    )
+    .limit(1);
+
+  if (!address) {
+    throw new Error("Address was not found for this customer.");
+  }
+
+  await db.transaction(async (tx) => {
+    await tx
+      .update(customerAddresses)
+      .set({ isDefault: false, updatedAt: new Date() })
+      .where(and(eq(customerAddresses.tenantId, tenantId), eq(customerAddresses.customerId, customerId)));
+    await tx
+      .update(customerAddresses)
+      .set({ isDefault: true, updatedAt: new Date() })
+      .where(and(eq(customerAddresses.tenantId, tenantId), eq(customerAddresses.id, addressId)));
+  });
+
+  revalidateCustomerPaths(customerId);
+  return { id: addressId };
+}
+
+export async function deleteCustomerAddress(customerIdInput: string, addressIdInput: string) {
+  const tenantId = await getAuthenticatedTenantId();
+  const customerId = idSchema.parse(customerIdInput);
+  const addressId = idSchema.parse(addressIdInput);
+
+  const [address] = await db
+    .delete(customerAddresses)
+    .where(
+      and(
+        eq(customerAddresses.tenantId, tenantId),
+        eq(customerAddresses.customerId, customerId),
+        eq(customerAddresses.id, addressId),
+      ),
+    )
+    .returning({ id: customerAddresses.id });
+
+  if (!address) {
+    throw new Error("Address was not found for this customer.");
+  }
+
+  revalidateCustomerPaths(customerId);
+  return { id: address.id };
 }
 
 export async function deleteCustomer(id: string) {
@@ -245,6 +458,6 @@ export async function deleteCustomer(id: string) {
     throw new Error("Customer was not found for this tenant.");
   }
 
-  revalidatePath("/customers");
+  revalidateCustomerPaths(customer.id);
   return { id: customer.id };
 }

@@ -2,7 +2,16 @@ import { NewSubscriptionForm } from "@/components/subscriptions/NewSubscriptionF
 import { Empty, EmptyTitle } from "@/components/ui/empty";
 import { getSubscriptionCreationData } from "@/lib/subscriptions/subscription-data";
 
-export default async function NewSubscriptionPage() {
+type NewSubscriptionPageProps = {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+};
+
+function firstParam(value: string | string[] | undefined) {
+  return Array.isArray(value) ? value[0] : value;
+}
+
+export default async function NewSubscriptionPage({ searchParams }: NewSubscriptionPageProps) {
+  const initialCustomerId = firstParam((await searchParams).customerId) ?? "";
   const data = await getSubscriptionCreationData();
 
   return (
@@ -15,7 +24,7 @@ export default async function NewSubscriptionPage() {
       </div>
 
       {data.status === "authenticated" ? (
-        <NewSubscriptionForm data={data} />
+        <NewSubscriptionForm data={data} initialCustomerId={initialCustomerId} />
       ) : (
         <Empty>
           <EmptyTitle>

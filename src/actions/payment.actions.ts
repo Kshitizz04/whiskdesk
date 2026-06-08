@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { getCurrentTenantId, getCurrentUser } from "@/lib/auth/session";
-import { customers, db, payments } from "@/lib/db";
+import { customers, db, paymentAllocations, payments } from "@/lib/db";
 import { ensureTenantForUser } from "@/lib/tenants/ensure-tenant";
 
 const idSchema = z.string().uuid();
@@ -36,6 +36,13 @@ const createPaymentInputSchema = z.object({
 });
 
 export type CreatePaymentInput = z.input<typeof createPaymentInputSchema>;
+
+const updatePaymentInputSchema = createPaymentInputSchema.extend({
+  id: idSchema,
+  customerId: idSchema.optional(),
+});
+
+export type UpdatePaymentInput = z.input<typeof updatePaymentInputSchema>;
 
 async function getAuthenticatedTenantId() {
   const user = await getCurrentUser();
@@ -99,6 +106,27 @@ async function assertTenantCustomer(tenantId: string, customerId: string) {
   }
 }
 
+async function paymentAllocationTotal(tenantId: string, paymentId: string) {
+  const rows = await db
+    .select({ amount: paymentAllocations.amount })
+    .from(paymentAllocations)
+    .where(and(eq(paymentAllocations.tenantId, tenantId), eq(paymentAllocations.paymentId, paymentId)));
+
+  return rows.reduce((sum, row) => sum + Number(row.amount), 0);
+}
+
+function revalidatePaymentPaths(paymentId?: string, customerId?: string | null) {
+  revalidatePath("/payments");
+
+  if (paymentId) {
+    revalidatePath(`/payments/${paymentId}`);
+  }
+
+  if (customerId) {
+    revalidatePath(`/customers/${customerId}`);
+  }
+}
+
 export async function createPayment(input: CreatePaymentInput) {
   const tenantId = await getAuthenticatedTenantId();
   const data = createPaymentInputSchema.parse(input);
@@ -121,7 +149,7 @@ export async function createPayment(input: CreatePaymentInput) {
 
     const [payment] = await db.insert(payments).values(paymentValues).returning({ id: payments.id });
 
-    revalidatePath("/payments");
+    revalidatePaymentPaths(payment.id, data.customerId);
     return { id: payment.id };
   } catch (error) {
     const message = errorText(error);
@@ -132,6 +160,62 @@ export async function createPayment(input: CreatePaymentInput) {
 
     throw new Error("Payment could not be saved. Check the details and try again.");
   }
+}
+
+export async function updatePayment(input: UpdatePaymentInput) {
+  const tenantId = await getAuthenticatedTenantId();
+  const data = updatePaymentInputSchema.parse(input);
+
+  const [existingPayment] = await db
+    .select({
+      id: payments.id,
+      customerId: payments.customerId,
+    })
+    .from(payments)
+    .where(and(eq(payments.tenantId, tenantId), eq(payments.id, data.id)))
+    .limit(1);
+
+  if (!existingPayment) {
+    throw new Error("Payment was not found for this tenant.");
+  }
+
+  const allocatedAmount = await paymentAllocationTotal(tenantId, data.id);
+  const nextAmount = Number(data.amount);
+
+  if (nextAmount < allocatedAmount) {
+    throw new Error("Payment amount cannot be less than its linked allocation total.");
+  }
+
+  const nextCustomerId = data.customerId ?? existingPayment.customerId;
+
+  if (nextCustomerId !== existingPayment.customerId && allocatedAmount > 0) {
+    throw new Error("Customer cannot be changed while this payment has linked allocations.");
+  }
+
+  await assertTenantCustomer(tenantId, nextCustomerId);
+
+  const [payment] = await db
+    .update(payments)
+    .set({
+      amount: toMoneyValue(nextAmount),
+      customerId: nextCustomerId,
+      method: data.method,
+      notes: data.notes,
+      paidAt: parsePaidAt(data.paidAt),
+      provider: data.provider,
+      providerPaymentId: data.providerPaymentId,
+      status: data.status,
+      upiRef: data.upiRef,
+    })
+    .where(and(eq(payments.tenantId, tenantId), eq(payments.id, data.id)))
+    .returning({ id: payments.id });
+
+  if (!payment) {
+    throw new Error("Payment was not found for this tenant.");
+  }
+
+  revalidatePaymentPaths(payment.id, nextCustomerId);
+  return { id: payment.id };
 }
 
 export async function deletePayment(id: string) {
@@ -147,6 +231,6 @@ export async function deletePayment(id: string) {
     throw new Error("Payment was not found for this tenant.");
   }
 
-  revalidatePath("/payments");
+  revalidatePaymentPaths(payment.id);
   return { id: payment.id };
 }

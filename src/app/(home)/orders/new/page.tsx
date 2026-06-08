@@ -2,7 +2,16 @@ import { NewOrderForm } from "@/components/orders/NewOrderForm";
 import { Empty, EmptyTitle } from "@/components/ui/empty";
 import { getOrderCreationData } from "@/lib/orders/order-data";
 
-export default async function NewOrderPage() {
+type NewOrderPageProps = {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+};
+
+function firstParam(value: string | string[] | undefined) {
+  return Array.isArray(value) ? value[0] : value;
+}
+
+export default async function NewOrderPage({ searchParams }: NewOrderPageProps) {
+  const initialCustomerId = firstParam((await searchParams).customerId) ?? "";
   const data = await getOrderCreationData();
 
   return (
@@ -15,7 +24,7 @@ export default async function NewOrderPage() {
       </div>
 
       {data.status === "authenticated" ? (
-        <NewOrderForm data={data} />
+        <NewOrderForm data={data} initialCustomerId={initialCustomerId} />
       ) : (
         <Empty>
           <EmptyTitle>

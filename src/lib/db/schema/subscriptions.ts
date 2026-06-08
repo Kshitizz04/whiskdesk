@@ -361,6 +361,12 @@ export const subscriptionCharges = pgTable(
   (table) => [
     index("subscription_charges_tenant_customer_status_idx").on(table.tenantId, table.customerId, table.status),
     index("subscription_charges_tenant_subscription_idx").on(table.tenantId, table.subscriptionId),
+    uniqueIndex("subscription_charges_tenant_period_idx").on(
+      table.tenantId,
+      table.subscriptionId,
+      table.periodStartDate,
+      table.periodEndDate,
+    ),
   ],
 ).enableRLS();
 

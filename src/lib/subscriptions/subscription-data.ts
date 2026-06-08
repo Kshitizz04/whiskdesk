@@ -11,8 +11,11 @@ import {
   menuCategories,
   menuItems,
   menuItemVariants,
+  paymentAllocations,
+  payments,
   subscriptionPlanVariants,
   subscriptionPlans,
+  subscriptionCharges,
   subscriptionServiceItems,
   subscriptions,
   subscriptionServices,
@@ -175,8 +178,10 @@ export type SubscriptionDetail =
   | {
       id: string;
       subscriptionNumber: string;
+      customerId: string;
       customerName: string;
       customerPhone: string;
+      customerWhatsappPhone: string | null;
       status: SubscriptionStatus;
       startDate: string;
       endDate: string;
@@ -196,9 +201,18 @@ export type SubscriptionDetail =
       billingBreakdown: SubscriptionBillingBreakdownSnapshot;
       notes: string | null;
       createdAt: Date;
+      updatedAt: Date;
+      customer: {
+        id: string;
+        name: string;
+        phone: string;
+        whatsappPhone: string | null;
+      };
       services: {
         id: string;
         sourceType: SubscriptionServiceSource;
+        planId: string | null;
+        planVariantId: string | null;
         serviceName: string;
         serviceDescription: string | null;
         planSnapshot: {
@@ -212,13 +226,19 @@ export type SubscriptionDetail =
         frequency: SubscriptionFrequency;
         daysOfWeek: number[] | null;
         fulfillmentMode: "delivery" | "pickup" | "dine_in";
+        slotId: string | null;
         slotName: string | null;
         requestedTime: string | null;
+        addressId: string | null;
+        deliveryAddressSnapshot: Record<string, unknown> | null;
         selectedOptionsSnapshot: SubscriptionSelectedOptionSnapshot[];
         items: {
           id: string;
+          menuItemId: string | null;
+          variantId: string | null;
           itemName: string;
           variantName: string | null;
+          categoryName: string | null;
           quantity: string;
           pricingUnit: string;
           unitPrice: string;
@@ -226,6 +246,32 @@ export type SubscriptionDetail =
           customerNote: string | null;
           kitchenNote: string | null;
         }[];
+      }[];
+      charges: {
+        id: string;
+        amount: string;
+        periodStartDate: string;
+        periodEndDate: string;
+        dueDate: string | null;
+        status: string;
+        notes: string | null;
+        allocations: {
+          id: string;
+          amount: string;
+          paymentId: string;
+          paymentAmount: string;
+          paymentMethod: string;
+          paymentStatus: string;
+          paidAt: Date | null;
+        }[];
+      }[];
+      availablePayments: {
+        id: string;
+        amount: string;
+        method: string;
+        paidAt: Date | null;
+        status: string;
+        unallocatedAmount: string;
       }[];
     }
   | null;
@@ -645,8 +691,10 @@ export async function getTenantSubscription(subscriptionId: string): Promise<Sub
     .select({
       id: subscriptions.id,
       subscriptionNumber: subscriptions.subscriptionNumber,
+      customerId: subscriptions.customerId,
       customerName: customers.name,
       customerPhone: customers.phone,
+      customerWhatsappPhone: customers.whatsappPhone,
       status: subscriptions.status,
       startDate: subscriptions.startDate,
       endDate: subscriptions.endDate,
@@ -666,6 +714,7 @@ export async function getTenantSubscription(subscriptionId: string): Promise<Sub
       billingBreakdown: subscriptions.billingBreakdown,
       notes: subscriptions.notes,
       createdAt: subscriptions.createdAt,
+      updatedAt: subscriptions.updatedAt,
     })
     .from(subscriptions)
     .innerJoin(customers, and(eq(customers.tenantId, auth.tenantId), eq(customers.id, subscriptions.customerId)))
@@ -680,14 +729,19 @@ export async function getTenantSubscription(subscriptionId: string): Promise<Sub
     .select({
       id: subscriptionServices.id,
       sourceType: subscriptionServices.sourceType,
+      planId: subscriptionServices.planId,
+      planVariantId: subscriptionServices.planVariantId,
       serviceName: subscriptionServices.serviceName,
       serviceDescription: subscriptionServices.serviceDescription,
       planSnapshot: subscriptionServices.planSnapshot,
       frequency: subscriptionServices.frequency,
       daysOfWeek: subscriptionServices.daysOfWeek,
       fulfillmentMode: subscriptionServices.fulfillmentMode,
+      slotId: subscriptionServices.slotId,
       slotName: subscriptionServices.slotName,
       requestedTime: subscriptionServices.requestedTime,
+      addressId: subscriptionServices.addressId,
+      deliveryAddressSnapshot: subscriptionServices.deliveryAddressSnapshot,
       selectedOptionsSnapshot: subscriptionServices.selectedOptionsSnapshot,
     })
     .from(subscriptionServices)
@@ -700,8 +754,11 @@ export async function getTenantSubscription(subscriptionId: string): Promise<Sub
           .select({
             id: subscriptionServiceItems.id,
             subscriptionServiceId: subscriptionServiceItems.subscriptionServiceId,
+            menuItemId: subscriptionServiceItems.menuItemId,
+            variantId: subscriptionServiceItems.variantId,
             itemName: subscriptionServiceItems.itemName,
             variantName: subscriptionServiceItems.variantName,
+            categoryName: subscriptionServiceItems.categoryName,
             quantity: subscriptionServiceItems.quantity,
             pricingUnit: subscriptionServiceItems.pricingUnit,
             unitPrice: subscriptionServiceItems.unitPrice,
@@ -725,11 +782,85 @@ export async function getTenantSubscription(subscriptionId: string): Promise<Sub
     itemsByServiceId.set(item.subscriptionServiceId, items);
   }
 
+  const chargeRows = await db
+    .select({
+      id: subscriptionCharges.id,
+      amount: subscriptionCharges.amount,
+      periodStartDate: subscriptionCharges.periodStartDate,
+      periodEndDate: subscriptionCharges.periodEndDate,
+      dueDate: subscriptionCharges.dueDate,
+      status: subscriptionCharges.status,
+      notes: subscriptionCharges.notes,
+    })
+    .from(subscriptionCharges)
+    .where(and(eq(subscriptionCharges.tenantId, auth.tenantId), eq(subscriptionCharges.subscriptionId, row.id)))
+    .orderBy(desc(subscriptionCharges.periodStartDate));
+  const chargeIds = chargeRows.map((charge) => charge.id);
+  const chargeAllocationRows =
+    chargeIds.length === 0
+      ? []
+      : await db
+          .select({
+            id: paymentAllocations.id,
+            amount: paymentAllocations.amount,
+            paymentId: payments.id,
+            paymentAmount: payments.amount,
+            paymentMethod: payments.method,
+            paymentStatus: payments.status,
+            paidAt: payments.paidAt,
+            subscriptionChargeId: paymentAllocations.subscriptionChargeId,
+          })
+          .from(paymentAllocations)
+          .innerJoin(payments, and(eq(payments.tenantId, auth.tenantId), eq(payments.id, paymentAllocations.paymentId)))
+          .where(and(eq(paymentAllocations.tenantId, auth.tenantId), inArray(paymentAllocations.subscriptionChargeId, chargeIds)))
+          .orderBy(desc(paymentAllocations.createdAt));
+  const allocationsByChargeId = new Map<string, typeof chargeAllocationRows>();
+
+  for (const allocation of chargeAllocationRows) {
+    if (!allocation.subscriptionChargeId) {
+      continue;
+    }
+
+    const allocations = allocationsByChargeId.get(allocation.subscriptionChargeId) ?? [];
+    allocations.push(allocation);
+    allocationsByChargeId.set(allocation.subscriptionChargeId, allocations);
+  }
+
+  const customerPaymentRows = await db
+    .select({
+      id: payments.id,
+      amount: payments.amount,
+      method: payments.method,
+      paidAt: payments.paidAt,
+      status: payments.status,
+    })
+    .from(payments)
+    .where(and(eq(payments.tenantId, auth.tenantId), eq(payments.customerId, row.customerId)))
+    .orderBy(desc(payments.createdAt));
+  const paymentIds = customerPaymentRows.map((payment) => payment.id);
+  const customerAllocationRows =
+    paymentIds.length === 0
+      ? []
+      : await db
+          .select({
+            amount: paymentAllocations.amount,
+            paymentId: paymentAllocations.paymentId,
+          })
+          .from(paymentAllocations)
+          .where(and(eq(paymentAllocations.tenantId, auth.tenantId), inArray(paymentAllocations.paymentId, paymentIds)));
+  const allocatedByPayment = new Map<string, number>();
+
+  for (const allocation of customerAllocationRows) {
+    allocatedByPayment.set(allocation.paymentId, (allocatedByPayment.get(allocation.paymentId) ?? 0) + Number(allocation.amount));
+  }
+
   return {
     id: row.id,
     subscriptionNumber: row.subscriptionNumber,
+    customerId: row.customerId,
     customerName: row.customerName,
     customerPhone: row.customerPhone,
+    customerWhatsappPhone: row.customerWhatsappPhone,
     status: row.status,
     startDate: row.startDate,
     endDate: row.endDate,
@@ -749,10 +880,28 @@ export async function getTenantSubscription(subscriptionId: string): Promise<Sub
     billingBreakdown: row.billingBreakdown,
     notes: row.notes,
     createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    customer: {
+      id: row.customerId,
+      name: row.customerName,
+      phone: row.customerPhone,
+      whatsappPhone: row.customerWhatsappPhone,
+    },
     services: serviceRows.map((service) => ({
       ...service,
       selectedOptionsSnapshot: service.selectedOptionsSnapshot ?? [],
+      deliveryAddressSnapshot: service.deliveryAddressSnapshot as Record<string, unknown> | null,
       items: itemsByServiceId.get(service.id) ?? [],
     })),
+    charges: chargeRows.map((charge) => ({
+      ...charge,
+      allocations: allocationsByChargeId.get(charge.id) ?? [],
+    })),
+    availablePayments: customerPaymentRows
+      .map((payment) => ({
+        ...payment,
+        unallocatedAmount: (Number(payment.amount) - (allocatedByPayment.get(payment.id) ?? 0)).toFixed(2),
+      }))
+      .filter((payment) => Number(payment.unallocatedAmount) > 0),
   };
 }

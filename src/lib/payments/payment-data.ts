@@ -1,9 +1,9 @@
 import "server-only";
 
-import { and, asc, count, desc, eq, gte, ilike, lte } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, ilike, inArray, lte } from "drizzle-orm";
 
 import { getCurrentTenantId, getCurrentUser } from "@/lib/auth/session";
-import { customers, db, payments } from "@/lib/db";
+import { customers, db, orders, paymentAllocations, payments, subscriptionCharges, subscriptions } from "@/lib/db";
 import {
   paymentMethodOptions,
   paymentStatusOptions,
@@ -63,6 +63,57 @@ export type PaymentManagementData =
       payments: [];
       total: 0;
     };
+
+export type PaymentDetail = {
+  id: string;
+  amount: string;
+  createdAt: Date;
+  customerId: string;
+  method: PaymentMethod;
+  notes: string | null;
+  paidAt: Date | null;
+  provider: string | null;
+  providerPaymentId: string | null;
+  status: PaymentStatus;
+  upiRef: string | null;
+  allocatedAmount: string;
+  unallocatedAmount: string;
+  customer: {
+    id: string;
+    name: string;
+    phone: string;
+    whatsappPhone: string | null;
+  };
+  customerOptions: PaymentCustomerOption[];
+  allocations: {
+    id: string;
+    amount: string;
+    orderId: string | null;
+    subscriptionChargeId: string | null;
+    targetAmount: string;
+    targetLabel: string;
+    targetStatus: string;
+    targetType: "order" | "subscriptionCharge";
+    subscriptionId: string | null;
+  }[];
+  availableOrders: {
+    id: string;
+    orderNumber: string;
+    paymentStatus: string;
+    remainingAmount: string;
+    totalAmount: string;
+  }[];
+  availableSubscriptionCharges: {
+    id: string;
+    amount: string;
+    periodEndDate: string;
+    periodStartDate: string;
+    remainingAmount: string;
+    status: string;
+    subscriptionId: string;
+    subscriptionNumber: string;
+  }[];
+} | null;
 
 const defaultFilters: PaymentListFilters = {
   createdFrom: "",
@@ -243,7 +294,7 @@ export async function getPaymentManagementData(
   };
 }
 
-export async function getTenantPayment(paymentId: string) {
+export async function getTenantPayment(paymentId: string): Promise<PaymentDetail> {
   const user = await getCurrentUser();
 
   if (!user) {
@@ -261,13 +312,182 @@ export async function getTenantPayment(paymentId: string) {
     .select({
       id: payments.id,
       amount: payments.amount,
+      createdAt: payments.createdAt,
+      customerId: payments.customerId,
+      method: payments.method,
+      notes: payments.notes,
+      paidAt: payments.paidAt,
+      provider: payments.provider,
+      providerPaymentId: payments.providerPaymentId,
       customerName: customers.name,
+      customerPhone: customers.phone,
+      customerWhatsappPhone: customers.whatsappPhone,
       status: payments.status,
+      upiRef: payments.upiRef,
     })
     .from(payments)
     .innerJoin(customers, and(eq(payments.customerId, customers.id), eq(customers.tenantId, tenantId)))
     .where(and(eq(payments.tenantId, tenantId), eq(payments.id, paymentId)))
     .limit(1);
 
-  return payment ?? null;
+  if (!payment) {
+    return null;
+  }
+
+  const [allocationRows, customerRows, orderRows, chargeRows] = await Promise.all([
+    db
+      .select({
+        id: paymentAllocations.id,
+        amount: paymentAllocations.amount,
+        orderId: paymentAllocations.orderId,
+        subscriptionChargeId: paymentAllocations.subscriptionChargeId,
+      })
+      .from(paymentAllocations)
+      .where(and(eq(paymentAllocations.tenantId, tenantId), eq(paymentAllocations.paymentId, payment.id)))
+      .orderBy(desc(paymentAllocations.createdAt)),
+    db
+      .select({ id: customers.id, name: customers.name, phone: customers.phone })
+      .from(customers)
+      .where(eq(customers.tenantId, tenantId))
+      .orderBy(asc(customers.name)),
+    db
+      .select({
+        id: orders.id,
+        orderNumber: orders.orderNumber,
+        paymentStatus: orders.paymentStatus,
+        totalAmount: orders.totalAmount,
+      })
+      .from(orders)
+      .where(and(eq(orders.tenantId, tenantId), eq(orders.customerId, payment.customerId)))
+      .orderBy(desc(orders.createdAt)),
+    db
+      .select({
+        id: subscriptionCharges.id,
+        amount: subscriptionCharges.amount,
+        periodEndDate: subscriptionCharges.periodEndDate,
+        periodStartDate: subscriptionCharges.periodStartDate,
+        status: subscriptionCharges.status,
+        subscriptionId: subscriptionCharges.subscriptionId,
+        subscriptionNumber: subscriptions.subscriptionNumber,
+      })
+      .from(subscriptionCharges)
+      .innerJoin(subscriptions, and(eq(subscriptions.tenantId, tenantId), eq(subscriptions.id, subscriptionCharges.subscriptionId)))
+      .where(and(eq(subscriptionCharges.tenantId, tenantId), eq(subscriptionCharges.customerId, payment.customerId)))
+      .orderBy(desc(subscriptionCharges.periodStartDate)),
+  ]);
+  const allOrderIds = orderRows.map((order) => order.id);
+  const allChargeIds = chargeRows.map((charge) => charge.id);
+  const [orderAllocationRows, chargeAllocationRows] = await Promise.all([
+    allOrderIds.length === 0
+      ? []
+      : db
+          .select({
+            amount: paymentAllocations.amount,
+            orderId: paymentAllocations.orderId,
+          })
+          .from(paymentAllocations)
+          .where(and(eq(paymentAllocations.tenantId, tenantId), inArray(paymentAllocations.orderId, allOrderIds))),
+    allChargeIds.length === 0
+      ? []
+      : db
+          .select({
+            amount: paymentAllocations.amount,
+            subscriptionChargeId: paymentAllocations.subscriptionChargeId,
+          })
+          .from(paymentAllocations)
+          .where(and(eq(paymentAllocations.tenantId, tenantId), inArray(paymentAllocations.subscriptionChargeId, allChargeIds))),
+  ]);
+  const allocatedByOrder = new Map<string, number>();
+  const allocatedByCharge = new Map<string, number>();
+
+  for (const allocation of orderAllocationRows) {
+    if (allocation.orderId) {
+      allocatedByOrder.set(allocation.orderId, (allocatedByOrder.get(allocation.orderId) ?? 0) + Number(allocation.amount));
+    }
+  }
+
+  for (const allocation of chargeAllocationRows) {
+    if (allocation.subscriptionChargeId) {
+      allocatedByCharge.set(
+        allocation.subscriptionChargeId,
+        (allocatedByCharge.get(allocation.subscriptionChargeId) ?? 0) + Number(allocation.amount),
+      );
+    }
+  }
+
+  const allocatedAmount = allocationRows.reduce((sum, allocation) => sum + Number(allocation.amount), 0);
+  const orderById = new Map(orderRows.map((order) => [order.id, order]));
+  const chargeById = new Map(chargeRows.map((charge) => [charge.id, charge]));
+
+  return {
+    id: payment.id,
+    amount: payment.amount,
+    createdAt: payment.createdAt,
+    customerId: payment.customerId,
+    method: payment.method,
+    notes: payment.notes,
+    paidAt: payment.paidAt,
+    provider: payment.provider,
+    providerPaymentId: payment.providerPaymentId,
+    status: payment.status,
+    upiRef: payment.upiRef,
+    allocatedAmount: allocatedAmount.toFixed(2),
+    unallocatedAmount: (Number(payment.amount) - allocatedAmount).toFixed(2),
+    customer: {
+      id: payment.customerId,
+      name: payment.customerName,
+      phone: payment.customerPhone,
+      whatsappPhone: payment.customerWhatsappPhone,
+    },
+    customerOptions: customerRows.map((customer) => ({
+      id: customer.id,
+      label: customer.name,
+      phone: customer.phone,
+    })),
+    allocations: allocationRows.map((allocation) => {
+      if (allocation.orderId) {
+        const order = orderById.get(allocation.orderId);
+
+        return {
+          id: allocation.id,
+          amount: allocation.amount,
+          orderId: allocation.orderId,
+          subscriptionChargeId: null,
+          targetAmount: order?.totalAmount ?? "0.00",
+          targetLabel: order?.orderNumber ?? "Order",
+          targetStatus: order?.paymentStatus ?? "unpaid",
+          targetType: "order" as const,
+          subscriptionId: null,
+        };
+      }
+
+      const charge = allocation.subscriptionChargeId ? chargeById.get(allocation.subscriptionChargeId) : null;
+
+      return {
+        id: allocation.id,
+        amount: allocation.amount,
+        orderId: null,
+        subscriptionChargeId: allocation.subscriptionChargeId,
+        targetAmount: charge?.amount ?? "0.00",
+        targetLabel: charge
+          ? `${charge.subscriptionNumber} ${charge.periodStartDate} to ${charge.periodEndDate}`
+          : "Subscription charge",
+        targetStatus: charge?.status ?? "unpaid",
+        targetType: "subscriptionCharge" as const,
+        subscriptionId: charge?.subscriptionId ?? null,
+      };
+    }),
+    availableOrders: orderRows
+      .map((order) => ({
+        ...order,
+        remainingAmount: (Number(order.totalAmount) - (allocatedByOrder.get(order.id) ?? 0)).toFixed(2),
+      }))
+      .filter((order) => Number(order.remainingAmount) > 0),
+    availableSubscriptionCharges: chargeRows
+      .map((charge) => ({
+        ...charge,
+        remainingAmount: (Number(charge.amount) - (allocatedByCharge.get(charge.id) ?? 0)).toFixed(2),
+      }))
+      .filter((charge) => Number(charge.remainingAmount) > 0),
+  };
 }

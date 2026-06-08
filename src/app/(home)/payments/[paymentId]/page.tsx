@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 
+import { PaymentDetailClient } from "@/components/payments/PaymentDetailClient";
 import { getTenantPayment } from "@/lib/payments/payment-data";
 
 type PaymentDetailPageProps = {
@@ -14,9 +15,5 @@ export default async function PaymentDetailPage({ params }: PaymentDetailPagePro
     notFound();
   }
 
-  return (
-    <section className="mx-auto w-full max-w-3xl px-4 py-5 md:px-8 md:py-8">
-      <h1 className="text-3xl font-bold tracking-normal">Payment details</h1>
-    </section>
-  );
+  return <PaymentDetailClient payment={payment} />;
 }

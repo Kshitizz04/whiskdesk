@@ -14,6 +14,7 @@ import {
   menuItems,
   menuItemVariants,
   paymentAllocations,
+  payments,
   subscriptionCharges,
   subscriptionPlanVariants,
   subscriptionPlans,
@@ -152,6 +153,12 @@ const createSubscriptionInputSchema = z.object({
 });
 
 export type CreateSubscriptionInput = z.input<typeof createSubscriptionInputSchema>;
+
+const updateSubscriptionInputSchema = createSubscriptionInputSchema.omit({ customer: true }).extend({
+  id: idSchema,
+});
+
+export type UpdateSubscriptionInput = z.input<typeof updateSubscriptionInputSchema>;
 
 type TenantCustomer = {
   id: string;
@@ -496,6 +503,64 @@ function revalidateSubscriptionPaths(subscriptionId?: string) {
   if (subscriptionId) {
     revalidatePath(`/subscriptions/${subscriptionId}`);
   }
+}
+
+async function successfulChargePaymentTotal(tenantId: string, chargeId: string) {
+  const rows = await db
+    .select({ amount: paymentAllocations.amount })
+    .from(paymentAllocations)
+    .innerJoin(
+      payments,
+      and(
+        eq(payments.tenantId, tenantId),
+        eq(payments.id, paymentAllocations.paymentId),
+        eq(payments.status, "successful"),
+      ),
+    )
+    .where(and(eq(paymentAllocations.tenantId, tenantId), eq(paymentAllocations.subscriptionChargeId, chargeId)));
+
+  return rows.reduce((sum, row) => sum + Number(row.amount), 0);
+}
+
+function chargeStatusFor(currentStatus: string, amount: number, paidAmount: number) {
+  if (currentStatus === "cancelled") {
+    return "cancelled" as const;
+  }
+
+  if (amount <= 0 || paidAmount >= amount) {
+    return "paid" as const;
+  }
+
+  if (paidAmount > 0) {
+    return "partial" as const;
+  }
+
+  return "unpaid" as const;
+}
+
+async function recalculateChargeStatus(tenantId: string, chargeId: string) {
+  const [charge] = await db
+    .select({
+      amount: subscriptionCharges.amount,
+      status: subscriptionCharges.status,
+    })
+    .from(subscriptionCharges)
+    .where(and(eq(subscriptionCharges.tenantId, tenantId), eq(subscriptionCharges.id, chargeId)))
+    .limit(1);
+
+  if (!charge) {
+    return;
+  }
+
+  const paidAmount = await successfulChargePaymentTotal(tenantId, chargeId);
+
+  await db
+    .update(subscriptionCharges)
+    .set({
+      status: chargeStatusFor(charge.status, Number(charge.amount), paidAmount),
+      updatedAt: new Date(),
+    })
+    .where(and(eq(subscriptionCharges.tenantId, tenantId), eq(subscriptionCharges.id, chargeId)));
 }
 
 function billingBreakdownForStorage(estimate: ReturnType<typeof buildBillingEstimate>) {
@@ -904,6 +969,428 @@ export async function createSubscription(input: CreateSubscriptionInput) {
   }
 
   throw new Error("Subscription number could not be generated. Try again.");
+}
+
+export async function updateSubscription(input: UpdateSubscriptionInput) {
+  const { tenant, tenantId } = await getAuthenticatedTenant();
+  const data = updateSubscriptionInputSchema.parse(input);
+
+  const [existingSubscription] = await db
+    .select({
+      customerId: subscriptions.customerId,
+      id: subscriptions.id,
+    })
+    .from(subscriptions)
+    .where(and(eq(subscriptions.tenantId, tenantId), eq(subscriptions.id, data.id)))
+    .limit(1);
+
+  if (!existingSubscription) {
+    throw new Error("Subscription was not found for this tenant.");
+  }
+
+  if (compareDateString(data.endDate, data.startDate) < 0) {
+    throw new Error("End date must be after the start date.");
+  }
+
+  if (data.service.sourceType === "plan" && !tenant.settings.enableSubscriptionPlans) {
+    throw new Error("Subscription plans are disabled for this workspace.");
+  }
+
+  if (data.service.sourceType === "product" && !tenant.settings.enableRecurringProducts) {
+    throw new Error("Recurring products are disabled for this workspace.");
+  }
+
+  if (data.service.frequency === "custom_days" && (!data.service.daysOfWeek || data.service.daysOfWeek.length === 0)) {
+    throw new Error("Select at least one day for custom day services.");
+  }
+
+  if (data.priceMode === "fixed_cycle_price") {
+    if (!isValidFixedStartDate(data.service.frequency, data.service.daysOfWeek ?? [], data.startDate)) {
+      throw new Error("For fixed-cycle custom days, the start date must be the first selected weekday.");
+    }
+
+    if (!isValidFixedEndDate(data.startDate, data.endDate, data.billingCycle)) {
+      throw new Error("For fixed-cycle pricing, the end date must complete full billing cycles.");
+    }
+  }
+
+  const slotIds = data.service.slotId ? [data.service.slotId] : [];
+  const planIds = data.service.sourceType === "plan" ? [data.service.planId] : [];
+  const planVariantIds = data.service.sourceType === "plan" ? [data.service.planVariantId] : [];
+  const variantIds =
+    data.service.sourceType === "product" ? Array.from(new Set(data.service.items.map((item) => item.variantId))) : [];
+  const [slotsById, plansById, planVariantsById, variantsById] = await Promise.all([
+    getTenantSlots(tenantId, slotIds),
+    getTenantPlans(tenantId, planIds),
+    getTenantPlanVariants(tenantId, planVariantIds),
+    getTenantVariants(tenantId, variantIds),
+  ]);
+  const slot = data.service.slotId ? slotsById.get(data.service.slotId) : null;
+
+  if (data.service.slotId && !slot) {
+    throw new Error("The selected fulfillment slot is no longer available.");
+  }
+
+  let normalizedService: NormalizedService;
+
+  if (data.service.sourceType === "product") {
+    const items = data.service.items.map((item) => {
+      const variant = variantsById.get(item.variantId);
+
+      if (!variant || variant.menuItemId !== item.menuItemId || variant.categoryId !== item.categoryId) {
+        throw new Error("One or more recurring product items are no longer available.");
+      }
+
+      return {
+        ...item,
+        variant,
+        gross: Number(variant.price) * item.quantity,
+      };
+    });
+    const serviceValue = items.reduce((sum, item) => sum + item.gross, 0);
+
+    normalizedService = {
+      input: data.service,
+      serviceValue,
+      items,
+    };
+  } else {
+    const plan = plansById.get(data.service.planId);
+    const planVariant = planVariantsById.get(data.service.planVariantId);
+
+    if (!plan) {
+      throw new Error("Subscription plan was not found for this tenant.");
+    }
+
+    if (!planVariant || planVariant.planId !== plan.id) {
+      throw new Error("Plan variant was not found for this tenant.");
+    }
+
+    normalizedService = {
+      input: data.service,
+      serviceValue: Number(planVariant.amount),
+      plan,
+      planVariant,
+      selectedOptionsSnapshot: selectedOptionsSnapshot(plan.optionGroups, data.service.selectedOptions),
+    };
+  }
+
+  const billingEstimate = buildBillingEstimate({
+    billingCycle: data.billingCycle,
+    daysOfWeek: data.service.daysOfWeek ?? [],
+    discountAmount: data.discountAmount,
+    endDate: data.endDate,
+    frequency: data.service.frequency,
+    overriddenBaseAmount: data.overriddenBaseAmount,
+    perServiceAmount: normalizedService.serviceValue,
+    priceMode: data.priceMode,
+    startDate: data.startDate,
+    taxRate: data.taxRate,
+  });
+
+  if (billingEstimate.scheduledServiceCount <= 0) {
+    throw new Error("The selected date range does not include any scheduled services.");
+  }
+
+  let address: TenantAddress | null = null;
+
+  if (data.service.newAddress) {
+    await db.transaction(async (tx) => {
+      if (data.service.newAddress?.isDefault) {
+        await tx
+          .update(customerAddresses)
+          .set({ isDefault: false, updatedAt: new Date() })
+          .where(and(eq(customerAddresses.tenantId, tenantId), eq(customerAddresses.customerId, existingSubscription.customerId)));
+      }
+
+      const [createdAddress] = await tx
+        .insert(customerAddresses)
+        .values({
+          tenantId,
+          customerId: existingSubscription.customerId,
+          ...data.service.newAddress!,
+        })
+        .returning({
+          id: customerAddresses.id,
+          label: customerAddresses.label,
+          recipientName: customerAddresses.recipientName,
+          phone: customerAddresses.phone,
+          line1: customerAddresses.line1,
+          line2: customerAddresses.line2,
+          landmark: customerAddresses.landmark,
+          city: customerAddresses.city,
+          state: customerAddresses.state,
+          pincode: customerAddresses.pincode,
+          deliveryInstructions: customerAddresses.deliveryInstructions,
+        });
+
+      address = createdAddress;
+    });
+  } else if (data.service.addressId) {
+    address = await getExistingAddress(tenantId, existingSubscription.customerId, data.service.addressId);
+  }
+
+  if (data.service.fulfillmentMode === "delivery" && !address) {
+    throw new Error("Delivery subscription services require an address.");
+  }
+
+  const serviceRows = await db
+    .select({ id: subscriptionServices.id })
+    .from(subscriptionServices)
+    .where(and(eq(subscriptionServices.tenantId, tenantId), eq(subscriptionServices.subscriptionId, data.id)))
+    .orderBy(subscriptionServices.sortOrder, subscriptionServices.createdAt)
+    .limit(1);
+  const primaryServiceId = serviceRows[0]?.id ?? null;
+
+  await db.transaction(async (tx) => {
+    await tx
+      .update(subscriptions)
+      .set({
+        status: data.status,
+        startDate: data.startDate,
+        endDate: data.endDate,
+        billingCycle: data.billingCycle,
+        priceMode: data.priceMode,
+        perServiceAmount: moneyString(billingEstimate.perServiceAmount),
+        scheduledServiceCount: billingEstimate.scheduledServiceCount,
+        calculatedBaseAmount: moneyString(billingEstimate.calculatedBaseAmount),
+        overriddenBaseAmount:
+          billingEstimate.overriddenBaseAmount === null ? null : moneyString(billingEstimate.overriddenBaseAmount),
+        finalBaseAmount: moneyString(billingEstimate.finalBaseAmount),
+        discountAmount: moneyString(billingEstimate.discountAmount),
+        discountedBaseAmount: moneyString(billingEstimate.discountedBaseAmount),
+        taxRateSnapshot: moneyString(billingEstimate.taxRate),
+        taxAmount: moneyString(billingEstimate.taxAmount),
+        totalAmount: moneyString(billingEstimate.totalAmount),
+        effectivePerServiceAmount: moneyString(billingEstimate.effectivePerServiceAmount),
+        billingBreakdown: billingBreakdownForStorage(billingEstimate),
+        notes: data.notes,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(subscriptions.tenantId, tenantId), eq(subscriptions.id, data.id)));
+
+    let serviceId = primaryServiceId;
+
+    if (serviceId) {
+      await tx
+        .delete(subscriptionServiceItems)
+        .where(and(eq(subscriptionServiceItems.tenantId, tenantId), eq(subscriptionServiceItems.subscriptionServiceId, serviceId)));
+    }
+
+    if ("items" in normalizedService) {
+      if (serviceId) {
+        await tx
+          .update(subscriptionServices)
+          .set({
+            sourceType: "product",
+            planId: null,
+            planVariantId: null,
+            serviceName: "Recurring order",
+            serviceDescription: data.service.serviceDescription,
+            frequency: data.service.frequency,
+            daysOfWeek: data.service.frequency === "custom_days" ? data.service.daysOfWeek ?? [] : null,
+            fulfillmentMode: data.service.fulfillmentMode,
+            slotId: slot?.id ?? null,
+            slotName: slot?.name ?? null,
+            slotStartTime: slot?.startTime ?? null,
+            slotEndTime: slot?.endTime ?? null,
+            requestedTime: data.service.requestedTime,
+            addressId: address?.id ?? null,
+            deliveryAddressSnapshot: addressSnapshot(address),
+            selectedOptionsSnapshot: [],
+            planSnapshot: null,
+            updatedAt: new Date(),
+          })
+          .where(and(eq(subscriptionServices.tenantId, tenantId), eq(subscriptionServices.id, serviceId)));
+      } else {
+        const [createdService] = await tx
+          .insert(subscriptionServices)
+          .values({
+            tenantId,
+            subscriptionId: data.id,
+            sourceType: "product",
+            planId: null,
+            planVariantId: null,
+            serviceName: "Recurring order",
+            serviceDescription: data.service.serviceDescription,
+            frequency: data.service.frequency,
+            daysOfWeek: data.service.frequency === "custom_days" ? data.service.daysOfWeek ?? [] : null,
+            fulfillmentMode: data.service.fulfillmentMode,
+            slotId: slot?.id ?? null,
+            slotName: slot?.name ?? null,
+            slotStartTime: slot?.startTime ?? null,
+            slotEndTime: slot?.endTime ?? null,
+            requestedTime: data.service.requestedTime,
+            addressId: address?.id ?? null,
+            deliveryAddressSnapshot: addressSnapshot(address),
+            selectedOptionsSnapshot: [],
+            planSnapshot: null,
+            sortOrder: 0,
+          })
+          .returning({ id: subscriptionServices.id });
+        serviceId = createdService.id;
+      }
+
+      await tx.insert(subscriptionServiceItems).values(
+        normalizedService.items.map((item) => ({
+          tenantId,
+          subscriptionServiceId: serviceId!,
+          menuItemId: item.variant.menuItemId,
+          variantId: item.variant.variantId,
+          categoryName: item.variant.categoryName,
+          itemName: item.variant.itemName,
+          variantName: item.variant.variantName,
+          pricingUnit: item.variant.pricingUnit,
+          quantity: toQuantityValue(item.quantity),
+          unitPrice: item.variant.price,
+          discountAmount: "0.00",
+          taxRateSnapshot: "0.00",
+          taxAmount: "0.00",
+          lineTotal: moneyString(item.gross),
+          selectedOptionsSnapshot: [],
+          menuItemSnapshot: {
+            menuItemId: item.variant.menuItemId,
+            variantId: item.variant.variantId,
+            itemName: item.variant.itemName,
+            variantName: item.variant.variantName,
+            categoryName: item.variant.categoryName,
+          },
+          customerNote: item.customerNote,
+          kitchenNote: item.kitchenNote,
+          sortOrder: item.sortOrder,
+        })),
+      );
+    } else if (serviceId) {
+      await tx
+        .update(subscriptionServices)
+        .set({
+          sourceType: "plan",
+          planId: normalizedService.plan.id,
+          planVariantId: normalizedService.planVariant.id,
+          serviceName: normalizedService.plan.name,
+          serviceDescription: data.service.serviceDescription ?? normalizedService.plan.description,
+          frequency: data.service.frequency,
+          daysOfWeek: data.service.frequency === "custom_days" ? data.service.daysOfWeek ?? [] : null,
+          fulfillmentMode: data.service.fulfillmentMode,
+          slotId: slot?.id ?? null,
+          slotName: slot?.name ?? null,
+          slotStartTime: slot?.startTime ?? null,
+          slotEndTime: slot?.endTime ?? null,
+          requestedTime: data.service.requestedTime,
+          addressId: address?.id ?? null,
+          deliveryAddressSnapshot: addressSnapshot(address),
+          selectedOptionsSnapshot: normalizedService.selectedOptionsSnapshot,
+          planSnapshot: {
+            id: normalizedService.plan.id,
+            name: normalizedService.plan.name,
+            description: normalizedService.plan.description,
+            variantId: normalizedService.planVariant.id,
+            variantName: normalizedService.planVariant.name,
+            variantAmount: normalizedService.planVariant.amount,
+          },
+          updatedAt: new Date(),
+        })
+        .where(and(eq(subscriptionServices.tenantId, tenantId), eq(subscriptionServices.id, serviceId)));
+    } else {
+      await tx.insert(subscriptionServices).values({
+        tenantId,
+        subscriptionId: data.id,
+        sourceType: "plan",
+        planId: normalizedService.plan.id,
+        planVariantId: normalizedService.planVariant.id,
+        serviceName: normalizedService.plan.name,
+        serviceDescription: data.service.serviceDescription ?? normalizedService.plan.description,
+        frequency: data.service.frequency,
+        daysOfWeek: data.service.frequency === "custom_days" ? data.service.daysOfWeek ?? [] : null,
+        fulfillmentMode: data.service.fulfillmentMode,
+        slotId: slot?.id ?? null,
+        slotName: slot?.name ?? null,
+        slotStartTime: slot?.startTime ?? null,
+        slotEndTime: slot?.endTime ?? null,
+        requestedTime: data.service.requestedTime,
+        addressId: address?.id ?? null,
+        deliveryAddressSnapshot: addressSnapshot(address),
+        selectedOptionsSnapshot: normalizedService.selectedOptionsSnapshot,
+        planSnapshot: {
+          id: normalizedService.plan.id,
+          name: normalizedService.plan.name,
+          description: normalizedService.plan.description,
+          variantId: normalizedService.planVariant.id,
+          variantName: normalizedService.planVariant.name,
+          variantAmount: normalizedService.planVariant.amount,
+        },
+        sortOrder: 0,
+      });
+    }
+  });
+
+  revalidateSubscriptionPaths(data.id);
+  return { id: data.id };
+}
+
+export async function syncSubscriptionCharges(id: string) {
+  const { tenantId } = await getAuthenticatedTenant();
+  const subscriptionId = idSchema.parse(id);
+
+  const [subscription] = await db
+    .select({
+      billingBreakdown: subscriptions.billingBreakdown,
+      customerId: subscriptions.customerId,
+      id: subscriptions.id,
+    })
+    .from(subscriptions)
+    .where(and(eq(subscriptions.tenantId, tenantId), eq(subscriptions.id, subscriptionId)))
+    .limit(1);
+
+  if (!subscription) {
+    throw new Error("Subscription was not found for this tenant.");
+  }
+
+  const rows = subscription.billingBreakdown.lines;
+
+  if (rows.length === 0) {
+    throw new Error("Subscription does not have a billing breakdown to sync.");
+  }
+
+  const syncedChargeIds: string[] = [];
+
+  for (const line of rows) {
+    const [charge] = await db
+      .insert(subscriptionCharges)
+      .values({
+        tenantId,
+        subscriptionId,
+        customerId: subscription.customerId,
+        periodStartDate: line.periodStartDate,
+        periodEndDate: line.periodEndDate,
+        dueDate: line.periodStartDate,
+        amount: line.totalAmount,
+        status: "unpaid",
+        notes: line.kind === "cycle" ? "Billing cycle" : "Billing remainder",
+      })
+      .onConflictDoUpdate({
+        target: [
+          subscriptionCharges.tenantId,
+          subscriptionCharges.subscriptionId,
+          subscriptionCharges.periodStartDate,
+          subscriptionCharges.periodEndDate,
+        ],
+        set: {
+          dueDate: line.periodStartDate,
+          amount: line.totalAmount,
+          notes: line.kind === "cycle" ? "Billing cycle" : "Billing remainder",
+          updatedAt: new Date(),
+        },
+      })
+      .returning({ id: subscriptionCharges.id });
+
+    syncedChargeIds.push(charge.id);
+    await recalculateChargeStatus(tenantId, charge.id);
+  }
+
+  revalidateSubscriptionPaths(subscriptionId);
+  revalidatePath(`/customers/${subscription.customerId}`);
+  return { ids: syncedChargeIds };
 }
 
 export async function deleteSubscription(id: string) {

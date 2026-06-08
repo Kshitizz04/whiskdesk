@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 
+import { OrderDetailClient } from "@/components/orders/OrderDetailClient";
 import { Empty, EmptyTitle } from "@/components/ui/empty";
 import { featurePolicies } from "@/lib/features/tenant-features";
 import { getTenantFeatureAccess } from "@/lib/features/tenant-feature-access";
@@ -29,9 +30,5 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
     notFound();
   }
 
-  return (
-    <section className="mx-auto w-full max-w-3xl px-4 py-5 md:px-8 md:py-8">
-      <h1 className="text-3xl font-bold tracking-normal">Order details</h1>
-    </section>
-  );
+  return <OrderDetailClient order={order} />;
 }

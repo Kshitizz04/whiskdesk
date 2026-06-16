@@ -55,7 +55,9 @@ function labelFor(value: DateTimeValue, mode: NonNullable<DateTimePickerProps["m
 }
 
 function setTimePart(value: DateTimeValue, part: "hour" | "minute", nextValue: string): DateTimeValue {
-  const [hour = "00", minute = "00"] = value.time.split(":");
+  const [rawHour, rawMinute] = value.time.split(":");
+  const hour = rawHour || "00";
+  const minute = rawMinute || "00";
 
   return {
     ...value,

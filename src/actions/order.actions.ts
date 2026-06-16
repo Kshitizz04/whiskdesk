@@ -687,6 +687,12 @@ export async function updateOrder(input: UpdateOrderInput) {
     throw new Error("Dine-in orders require a table or dine-in label.");
   }
 
+  await getExistingCustomer(tenantId, data.customerSnapshot.id);
+
+  if (data.deliveryAddressSnapshot?.id) {
+    await getExistingAddress(tenantId, data.customerSnapshot.id, data.deliveryAddressSnapshot.id);
+  }
+
   const slot = await getTenantSlot(tenantId, data.slotId);
   const variantsById = await getTenantVariants(
     tenantId,
@@ -712,6 +718,7 @@ export async function updateOrder(input: UpdateOrderInput) {
     await tx
       .update(orders)
       .set({
+        customerId: data.customerSnapshot.id,
         source: data.source,
         fulfillmentMode: data.fulfillmentMode,
         status: data.status,
@@ -725,6 +732,7 @@ export async function updateOrder(input: UpdateOrderInput) {
         customerPhone: data.customerSnapshot.phone,
         customerPhoneNormalized: data.customerSnapshot.phoneNormalized,
         customerSnapshot: data.customerSnapshot,
+        addressId: data.fulfillmentMode === "delivery" ? data.deliveryAddressSnapshot?.id ?? null : null,
         deliveryAddressSnapshot: data.fulfillmentMode === "delivery" ? data.deliveryAddressSnapshot : null,
         dineInLabel: data.fulfillmentMode === "dine_in" ? data.dineInLabel : null,
         partySize: data.fulfillmentMode === "dine_in" ? data.partySize ?? null : null,
@@ -777,6 +785,7 @@ export async function updateOrder(input: UpdateOrderInput) {
 
   const paymentStatus = await refreshOrderPaymentStatus(tenantId, data.id, totalAmount);
   revalidateOrderPaths(data.id, existingOrder.customerId);
+  revalidateOrderPaths(data.id, data.customerSnapshot.id);
 
   return { id: data.id, paymentStatus };
 }

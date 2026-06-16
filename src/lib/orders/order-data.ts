@@ -258,6 +258,7 @@ export type OrderDetail = {
   menuCategories: OrderMenuCategoryOption[];
   menuItems: OrderMenuItemOption[];
   menuVariants: OrderMenuVariantOption[];
+  customers: OrderCustomerOption[];
   slots: OrderSlotOption[];
 } | null;
 
@@ -371,6 +372,69 @@ async function getActiveSlots(tenantId: string): Promise<OrderSlotOption[]> {
     .orderBy(asc(fulfillmentSlots.sortOrder), asc(fulfillmentSlots.startTime), asc(fulfillmentSlots.name));
 
   return rows;
+}
+
+async function getTenantCustomerOptions(tenantId: string): Promise<OrderCustomerOption[]> {
+  const [customerRows, addressRows] = await Promise.all([
+    db
+      .select({
+        id: customers.id,
+        name: customers.name,
+        phone: customers.phone,
+        phoneNormalized: customers.phoneNormalized,
+      })
+      .from(customers)
+      .where(eq(customers.tenantId, tenantId))
+      .orderBy(asc(customers.name)),
+    db
+      .select({
+        id: customerAddresses.id,
+        customerId: customerAddresses.customerId,
+        label: customerAddresses.label,
+        recipientName: customerAddresses.recipientName,
+        phone: customerAddresses.phone,
+        line1: customerAddresses.line1,
+        line2: customerAddresses.line2,
+        landmark: customerAddresses.landmark,
+        city: customerAddresses.city,
+        state: customerAddresses.state,
+        pincode: customerAddresses.pincode,
+        deliveryInstructions: customerAddresses.deliveryInstructions,
+        isDefault: customerAddresses.isDefault,
+      })
+      .from(customerAddresses)
+      .where(eq(customerAddresses.tenantId, tenantId))
+      .orderBy(desc(customerAddresses.isDefault), asc(customerAddresses.label)),
+  ]);
+
+  const addressesByCustomer = new Map<string, OrderAddressOption[]>();
+
+  for (const address of addressRows) {
+    const addresses = addressesByCustomer.get(address.customerId) ?? [];
+    addresses.push({
+      id: address.id,
+      label: address.label,
+      recipientName: address.recipientName,
+      phone: address.phone,
+      line1: address.line1,
+      line2: address.line2,
+      landmark: address.landmark,
+      city: address.city,
+      state: address.state,
+      pincode: address.pincode,
+      deliveryInstructions: address.deliveryInstructions,
+      isDefault: address.isDefault,
+    });
+    addressesByCustomer.set(address.customerId, addresses);
+  }
+
+  return customerRows.map((customer) => ({
+    id: customer.id,
+    name: customer.name,
+    phone: customer.phone,
+    phoneNormalized: customer.phoneNormalized,
+    addresses: addressesByCustomer.get(customer.id) ?? [],
+  }));
 }
 
 export async function getOrderManagementData(
@@ -674,7 +738,7 @@ export async function getTenantOrder(orderId: string): Promise<OrderDetail> {
     return null;
   }
 
-  const [itemRows, allocationRows, customerPaymentRows, slots, categoryRows, itemOptionRows, variantRows] = await Promise.all([
+  const [itemRows, allocationRows, customerPaymentRows, slots, categoryRows, itemOptionRows, variantRows, customerOptions] = await Promise.all([
     db
       .select({
         id: orderItems.id,
@@ -769,6 +833,7 @@ export async function getTenantOrder(orderId: string): Promise<OrderDetail> {
       )
       .where(and(eq(menuItemVariants.tenantId, auth.tenantId), eq(menuItemVariants.isActive, true)))
       .orderBy(desc(menuItemVariants.isDefault), asc(menuItemVariants.sortOrder), asc(menuItemVariants.name)),
+    getTenantCustomerOptions(auth.tenantId),
   ]);
 
   const customerPaymentIds = customerPaymentRows.map((payment) => payment.id);
@@ -898,6 +963,7 @@ export async function getTenantOrder(orderId: string): Promise<OrderDetail> {
     menuCategories: categoryRows,
     menuItems: itemOptionRows,
     menuVariants: variantRows,
+    customers: customerOptions,
     slots,
   };
 }

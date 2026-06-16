@@ -1,6 +1,6 @@
 "use server";
 
-import { and, count, eq, ilike, inArray } from "drizzle-orm";
+import { and, count, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
@@ -32,6 +32,7 @@ import {
   isValidFixedStartDate,
   moneyString,
 } from "@/lib/subscriptions/billing";
+import { nextSubscriptionNumber } from "@/lib/document-numbers";
 import { ensureTenantForUser } from "@/lib/tenants/ensure-tenant";
 
 const idSchema = z.string().uuid();
@@ -256,11 +257,6 @@ function toQuantityValue(value: number) {
   return value.toFixed(3);
 }
 
-function toDatePart(value: string) {
-  const [, month, day] = value.split("-");
-  return `${month}${day}`;
-}
-
 function errorText(error: unknown) {
   const messages: string[] = [];
 
@@ -279,17 +275,6 @@ function errorText(error: unknown) {
 
 function isUniqueSubscriptionNumberError(error: unknown) {
   return errorText(error).includes("subscriptions_tenant_subscription_number_idx");
-}
-
-async function nextSubscriptionNumber(tenantId: string, startDate: string, increment = 1) {
-  const prefix = `S-${toDatePart(startDate)}-`;
-  const [row] = await db
-    .select({ total: count() })
-    .from(subscriptions)
-    .where(and(eq(subscriptions.tenantId, tenantId), ilike(subscriptions.subscriptionNumber, `${prefix}%`)));
-  const sequence = Number(row?.total ?? 0) + increment;
-
-  return `${prefix}${String(sequence).padStart(3, "0")}`;
 }
 
 async function getExistingCustomer(tenantId: string, customerId: string): Promise<TenantCustomer> {
@@ -691,10 +676,9 @@ export async function createSubscription(input: CreateSubscriptionInput) {
   }
 
   for (let attempt = 1; attempt <= 5; attempt += 1) {
-    const subscriptionNumber = await nextSubscriptionNumber(tenantId, data.startDate, attempt);
-
     try {
       const subscription = await db.transaction(async (tx) => {
+        const subscriptionNumber = await nextSubscriptionNumber(tx, tenantId, data.startDate);
         let customer: TenantCustomer;
         let fallbackAddress: TenantAddress | null = null;
 
@@ -936,11 +920,11 @@ export async function createSubscription(input: CreateSubscriptionInput) {
           });
         }
 
-        return createdSubscription;
+        return { ...createdSubscription, subscriptionNumber };
       });
 
       revalidateSubscriptionPaths(subscription.id);
-      return { id: subscription.id, subscriptionNumber };
+      return { id: subscription.id, subscriptionNumber: subscription.subscriptionNumber };
     } catch (error) {
       if (attempt < 5 && isUniqueSubscriptionNumberError(error)) {
         continue;

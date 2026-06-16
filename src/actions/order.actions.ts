@@ -1,6 +1,6 @@
 "use server";
 
-import { and, count, eq, ilike, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
@@ -19,6 +19,7 @@ import {
   payments,
 } from "@/lib/db";
 import { assertRegularOrdersEnabled } from "@/lib/features/tenant-feature-access";
+import { nextOrderNumber } from "@/lib/document-numbers";
 import { ensureTenantForUser } from "@/lib/tenants/ensure-tenant";
 
 const idSchema = z.string().uuid();
@@ -217,11 +218,6 @@ function toMoneyValue(value: number) {
   return value.toFixed(2);
 }
 
-function toDatePart(value: string) {
-  const [, month, day] = value.split("-");
-  return `${month}${day}`;
-}
-
 function errorText(error: unknown) {
   const messages: string[] = [];
 
@@ -240,17 +236,6 @@ function errorText(error: unknown) {
 
 function isUniqueOrderNumberError(error: unknown) {
   return errorText(error).includes("orders_tenant_order_number_idx");
-}
-
-async function nextOrderNumber(tenantId: string, scheduledDate: string, increment = 1) {
-  const prefix = `O-${toDatePart(scheduledDate)}-`;
-  const [row] = await db
-    .select({ total: count() })
-    .from(orders)
-    .where(and(eq(orders.tenantId, tenantId), ilike(orders.orderNumber, `${prefix}%`)));
-  const sequence = Number(row?.total ?? 0) + increment;
-
-  return `${prefix}${String(sequence).padStart(3, "0")}`;
 }
 
 async function getExistingCustomer(tenantId: string, customerId: string): Promise<TenantCustomer> {
@@ -490,10 +475,9 @@ export async function createOrder(input: CreateOrderInput) {
   const totalAmount = normalizedItems.reduce((sum, item) => sum + item.totals.lineTotal, 0);
 
   for (let attempt = 1; attempt <= 5; attempt += 1) {
-    const orderNumber = await nextOrderNumber(tenantId, data.scheduledDate, attempt);
-
     try {
       const order = await db.transaction(async (tx) => {
+        const orderNumber = await nextOrderNumber(tx, tenantId, data.scheduledDate);
         let customer: TenantCustomer;
         let address: TenantAddress | null = null;
 

@@ -1,6 +1,7 @@
 import { relations } from "drizzle-orm";
 import { customerAddresses } from "./customer-addresses";
 import { customers } from "./customers";
+import { documentNumberCounters } from "./document-number-counters";
 import { fulfillmentSlots, tenantSettings } from "./fulfillment";
 import { menuCategories } from "./menu-categories";
 import { menuItemCustomFields, menuItemCustomFieldValues } from "./menu-item-custom-fields";
@@ -27,6 +28,7 @@ export * from "./tenants";
 export * from "./fulfillment";
 export * from "./customers";
 export * from "./customer-addresses";
+export * from "./document-number-counters";
 export * from "./menu-categories";
 export * from "./menu-items";
 export * from "./menu-item-variants";
@@ -45,6 +47,7 @@ export const tenantRelations = relations(tenants, ({ one, many }) => ({
   fulfillmentSlots: many(fulfillmentSlots),
   customers: many(customers),
   customerAddresses: many(customerAddresses),
+  documentNumberCounters: many(documentNumberCounters),
   menuCategories: many(menuCategories),
   menuItems: many(menuItems),
   menuItemVariants: many(menuItemVariants),
@@ -113,6 +116,13 @@ export const customerAddressRelations = relations(customerAddresses, ({ one, man
   }),
   orders: many(orders),
   subscriptionServices: many(subscriptionServices),
+}));
+
+export const documentNumberCounterRelations = relations(documentNumberCounters, ({ one }) => ({
+  tenant: one(tenants, {
+    fields: [documentNumberCounters.tenantId],
+    references: [tenants.id],
+  }),
 }));
 
 export const menuCategoryRelations = relations(menuCategories, ({ one, many }) => ({

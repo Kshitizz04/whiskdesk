@@ -58,6 +58,10 @@ export const subscriptionChargeStatusEnum = pgEnum("subscription_charge_status",
   "paid",
   "cancelled",
 ]);
+export const subscriptionChargeTypeEnum = pgEnum("subscription_charge_type", [
+  "billing",
+  "adjustment",
+]);
 
 export type SubscriptionAddressSnapshot = {
   id?: string;
@@ -353,8 +357,11 @@ export const subscriptionCharges = pgTable(
     periodEndDate: date("period_end_date").notNull(),
     dueDate: date("due_date"),
     amount: numeric("amount", { precision: 10, scale: 2 }).notNull(),
+    chargeType: subscriptionChargeTypeEnum("charge_type").notNull().default("billing"),
     status: subscriptionChargeStatusEnum("status").notNull().default("unpaid"),
     notes: text("notes"),
+    adjustmentReason: text("adjustment_reason"),
+    adjustmentSource: text("adjustment_source"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -366,7 +373,7 @@ export const subscriptionCharges = pgTable(
       table.subscriptionId,
       table.periodStartDate,
       table.periodEndDate,
-    ),
+    ).where(sql`${table.chargeType} = 'billing'`),
   ],
 ).enableRLS();
 

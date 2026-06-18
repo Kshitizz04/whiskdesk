@@ -567,6 +567,197 @@ function billingBreakdownForStorage(estimate: ReturnType<typeof buildBillingEsti
   };
 }
 
+function todayInIndia() {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    day: "2-digit",
+    month: "2-digit",
+    timeZone: "Asia/Calcutta",
+    year: "numeric",
+  }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+function chargePeriodKey(periodStartDate: string, periodEndDate: string) {
+  return `${periodStartDate}:${periodEndDate}`;
+}
+
+function isEditableBillingCharge(charge: {
+  allocationCount: number;
+  chargeType: "billing" | "adjustment";
+  periodStartDate: string;
+  status: string;
+}, today: string) {
+  return (
+    charge.chargeType === "billing" &&
+    compareDateString(charge.periodStartDate, today) >= 0 &&
+    charge.allocationCount === 0 &&
+    charge.status === "unpaid"
+  );
+}
+
+async function reconcileSubscriptionCharges(
+  tenantId: string,
+  subscription: {
+    billingBreakdown: ReturnType<typeof billingBreakdownForStorage>;
+    customerId: string;
+    id: string;
+  },
+) {
+  const rows = subscription.billingBreakdown.lines;
+
+  if (rows.length === 0) {
+    throw new Error("Subscription does not have a billing breakdown to sync.");
+  }
+
+  const today = todayInIndia();
+  const chargeRows = await db
+    .select({
+      id: subscriptionCharges.id,
+      amount: subscriptionCharges.amount,
+      chargeType: subscriptionCharges.chargeType,
+      periodStartDate: subscriptionCharges.periodStartDate,
+      periodEndDate: subscriptionCharges.periodEndDate,
+      status: subscriptionCharges.status,
+      adjustmentSource: subscriptionCharges.adjustmentSource,
+    })
+    .from(subscriptionCharges)
+    .where(and(eq(subscriptionCharges.tenantId, tenantId), eq(subscriptionCharges.subscriptionId, subscription.id)));
+  const chargeIds = chargeRows.map((charge) => charge.id);
+  const allocationRows =
+    chargeIds.length === 0
+      ? []
+      : await db
+          .select({
+            amount: paymentAllocations.amount,
+            subscriptionChargeId: paymentAllocations.subscriptionChargeId,
+          })
+          .from(paymentAllocations)
+          .where(and(eq(paymentAllocations.tenantId, tenantId), inArray(paymentAllocations.subscriptionChargeId, chargeIds)));
+  const allocationCounts = new Map<string, number>();
+
+  for (const allocation of allocationRows) {
+    if (!allocation.subscriptionChargeId) {
+      continue;
+    }
+
+    allocationCounts.set(allocation.subscriptionChargeId, (allocationCounts.get(allocation.subscriptionChargeId) ?? 0) + 1);
+  }
+
+  const charges = chargeRows.map((charge) => ({
+    ...charge,
+    allocationCount: allocationCounts.get(charge.id) ?? 0,
+  }));
+  const billingByPeriod = new Map(
+    charges
+      .filter((charge) => charge.chargeType === "billing")
+      .map((charge) => [chargePeriodKey(charge.periodStartDate, charge.periodEndDate), charge]),
+  );
+  const desiredKeys = new Set(rows.map((line) => chargePeriodKey(line.periodStartDate, line.periodEndDate)));
+  const syncedChargeIds: string[] = [];
+  let lockedFutureDelta = 0;
+
+  for (const line of rows) {
+    const key = chargePeriodKey(line.periodStartDate, line.periodEndDate);
+    const existing = billingByPeriod.get(key);
+    const desiredAmount = Number(line.totalAmount);
+
+    if (!existing) {
+      if (compareDateString(line.periodStartDate, today) < 0) {
+        continue;
+      }
+
+      const [charge] = await db
+        .insert(subscriptionCharges)
+        .values({
+          tenantId,
+          subscriptionId: subscription.id,
+          customerId: subscription.customerId,
+          periodStartDate: line.periodStartDate,
+          periodEndDate: line.periodEndDate,
+          dueDate: line.periodStartDate,
+          amount: line.totalAmount,
+          chargeType: "billing",
+          status: "unpaid",
+          notes: line.kind === "cycle" ? "Billing cycle" : "Billing remainder",
+        })
+        .returning({ id: subscriptionCharges.id });
+
+      syncedChargeIds.push(charge.id);
+      continue;
+    }
+
+    if (isEditableBillingCharge(existing, today)) {
+      await db
+        .update(subscriptionCharges)
+        .set({
+          dueDate: line.periodStartDate,
+          amount: line.totalAmount,
+          notes: line.kind === "cycle" ? "Billing cycle" : "Billing remainder",
+          updatedAt: new Date(),
+        })
+        .where(and(eq(subscriptionCharges.tenantId, tenantId), eq(subscriptionCharges.id, existing.id)));
+      syncedChargeIds.push(existing.id);
+      await recalculateChargeStatus(tenantId, existing.id);
+    } else if (compareDateString(existing.periodStartDate, today) >= 0) {
+      lockedFutureDelta += desiredAmount - Number(existing.amount);
+    }
+  }
+
+  for (const charge of charges) {
+    if (
+      charge.chargeType !== "billing" ||
+      desiredKeys.has(chargePeriodKey(charge.periodStartDate, charge.periodEndDate)) ||
+      compareDateString(charge.periodStartDate, today) < 0
+    ) {
+      continue;
+    }
+
+    if (isEditableBillingCharge(charge, today)) {
+      await db
+        .delete(subscriptionCharges)
+        .where(and(eq(subscriptionCharges.tenantId, tenantId), eq(subscriptionCharges.id, charge.id)));
+    } else {
+      lockedFutureDelta -= Number(charge.amount);
+    }
+  }
+
+  const existingAdjustmentTotal = charges
+    .filter((charge) => (
+      charge.chargeType === "adjustment" &&
+      charge.adjustmentSource === "billing_reconcile" &&
+      charge.status !== "cancelled" &&
+      compareDateString(charge.periodStartDate, today) >= 0
+    ))
+    .reduce((sum, charge) => sum + Number(charge.amount), 0);
+  const adjustmentAmount = Number(moneyString(lockedFutureDelta - existingAdjustmentTotal));
+
+  if (Math.abs(adjustmentAmount) >= 0.01) {
+    const [charge] = await db
+      .insert(subscriptionCharges)
+      .values({
+        tenantId,
+        subscriptionId: subscription.id,
+        customerId: subscription.customerId,
+        periodStartDate: today,
+        periodEndDate: today,
+        dueDate: today,
+        amount: moneyString(adjustmentAmount),
+        chargeType: "adjustment",
+        status: adjustmentAmount > 0 ? "unpaid" : "paid",
+        notes: adjustmentAmount > 0 ? "Billing adjustment - additional amount due" : "Billing adjustment - credit/refund tracking",
+        adjustmentReason: "Subscription contract changed after future charge was locked.",
+        adjustmentSource: "billing_reconcile",
+      })
+      .returning({ id: subscriptionCharges.id });
+
+    syncedChargeIds.push(charge.id);
+  }
+
+  return syncedChargeIds;
+}
+
 export async function createSubscription(input: CreateSubscriptionInput) {
   const { tenant, tenantId } = await getAuthenticatedTenant();
   const data = createSubscriptionInputSchema.parse(input);
@@ -1308,6 +1499,12 @@ export async function updateSubscription(input: UpdateSubscriptionInput) {
     }
   });
 
+  await reconcileSubscriptionCharges(tenantId, {
+    billingBreakdown: billingBreakdownForStorage(billingEstimate),
+    customerId: existingSubscription.customerId,
+    id: data.id,
+  });
+
   revalidateSubscriptionPaths(data.id);
   return { id: data.id };
 }
@@ -1330,47 +1527,7 @@ export async function syncSubscriptionCharges(id: string) {
     throw new Error("Subscription was not found for this tenant.");
   }
 
-  const rows = subscription.billingBreakdown.lines;
-
-  if (rows.length === 0) {
-    throw new Error("Subscription does not have a billing breakdown to sync.");
-  }
-
-  const syncedChargeIds: string[] = [];
-
-  for (const line of rows) {
-    const [charge] = await db
-      .insert(subscriptionCharges)
-      .values({
-        tenantId,
-        subscriptionId,
-        customerId: subscription.customerId,
-        periodStartDate: line.periodStartDate,
-        periodEndDate: line.periodEndDate,
-        dueDate: line.periodStartDate,
-        amount: line.totalAmount,
-        status: "unpaid",
-        notes: line.kind === "cycle" ? "Billing cycle" : "Billing remainder",
-      })
-      .onConflictDoUpdate({
-        target: [
-          subscriptionCharges.tenantId,
-          subscriptionCharges.subscriptionId,
-          subscriptionCharges.periodStartDate,
-          subscriptionCharges.periodEndDate,
-        ],
-        set: {
-          dueDate: line.periodStartDate,
-          amount: line.totalAmount,
-          notes: line.kind === "cycle" ? "Billing cycle" : "Billing remainder",
-          updatedAt: new Date(),
-        },
-      })
-      .returning({ id: subscriptionCharges.id });
-
-    syncedChargeIds.push(charge.id);
-    await recalculateChargeStatus(tenantId, charge.id);
-  }
+  const syncedChargeIds = await reconcileSubscriptionCharges(tenantId, subscription);
 
   revalidateSubscriptionPaths(subscriptionId);
   revalidatePath(`/customers/${subscription.customerId}`);

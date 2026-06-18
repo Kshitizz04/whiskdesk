@@ -250,11 +250,14 @@ export type SubscriptionDetail =
       charges: {
         id: string;
         amount: string;
+        chargeType: "billing" | "adjustment";
         periodStartDate: string;
         periodEndDate: string;
         dueDate: string | null;
         status: string;
         notes: string | null;
+        adjustmentReason: string | null;
+        adjustmentSource: string | null;
         allocations: {
           id: string;
           amount: string;
@@ -786,11 +789,14 @@ export async function getTenantSubscription(subscriptionId: string): Promise<Sub
     .select({
       id: subscriptionCharges.id,
       amount: subscriptionCharges.amount,
+      chargeType: subscriptionCharges.chargeType,
       periodStartDate: subscriptionCharges.periodStartDate,
       periodEndDate: subscriptionCharges.periodEndDate,
       dueDate: subscriptionCharges.dueDate,
       status: subscriptionCharges.status,
       notes: subscriptionCharges.notes,
+      adjustmentReason: subscriptionCharges.adjustmentReason,
+      adjustmentSource: subscriptionCharges.adjustmentSource,
     })
     .from(subscriptionCharges)
     .where(and(eq(subscriptionCharges.tenantId, auth.tenantId), eq(subscriptionCharges.subscriptionId, row.id)))

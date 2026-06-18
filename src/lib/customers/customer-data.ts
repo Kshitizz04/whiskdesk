@@ -3,7 +3,16 @@ import "server-only";
 import { and, asc, count, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 
 import { getCurrentTenantId, getCurrentUser } from "@/lib/auth/session";
-import { customerAddresses, customers, db, orders, payments, subscriptionCharges, subscriptions } from "@/lib/db";
+import {
+  customerAddresses,
+  customers,
+  db,
+  orders,
+  paymentAllocations,
+  payments,
+  subscriptionCharges,
+  subscriptions,
+} from "@/lib/db";
 import { ensureTenantForUser } from "@/lib/tenants/ensure-tenant";
 
 export type CustomerListFilters = {
@@ -87,36 +96,51 @@ export type CustomerDetail = {
   addresses: CustomerDetailAddress[];
   orders: {
     id: string;
+    createdAt: Date;
+    fulfillmentMode: string;
     orderNumber: string;
     paymentStatus: string;
+    placedAt: Date;
     scheduledDate: string;
+    source: string;
     status: string;
     totalAmount: string;
   }[];
-  payments: {
-    id: string;
-    amount: string;
-    method: string;
-    paidAt: Date | null;
-    status: string;
-  }[];
   subscriptions: {
     id: string;
+    billingCycle: string;
+    createdAt: Date;
     subscriptionNumber: string;
     status: string;
     startDate: string;
     endDate: string;
+    priceMode: string;
     totalAmount: string;
   }[];
-  subscriptionCharges: {
-    id: string;
-    amount: string;
-    periodStartDate: string;
-    periodEndDate: string;
-    status: string;
-    subscriptionId: string;
-    subscriptionNumber: string;
-  }[];
+};
+
+export type CustomerStats = {
+  averageOrderValue: number;
+  activeSubscriptions: number;
+  completedOrders: number;
+  lastOrderDate: string | null;
+  lastPaymentAt: string | null;
+  orderCount: number;
+  orderOutstandingAmount: number;
+  orderPaidCount: number;
+  orderPendingCount: number;
+  orderUnpaidOrPartialCount: number;
+  paymentCount: number;
+  subscriptionBilledAmount: number;
+  subscriptionCount: number;
+  subscriptionOutstandingAmount: number;
+  subscriptionPaidCharges: number;
+  subscriptionTotalAmount: number;
+  totalAllocatedAmount: number;
+  totalOrderAmount: number;
+  totalPaidAmount: number;
+  totalPaymentAmount: number;
+  totalUnallocatedAmount: number;
 };
 
 const defaultFilters: CustomerListFilters = {
@@ -413,60 +437,38 @@ export async function getTenantCustomer(customerId: string): Promise<CustomerDet
     .from(customerAddresses)
     .where(and(eq(customerAddresses.tenantId, tenantId), eq(customerAddresses.customerId, customer.id)))
     .orderBy(desc(customerAddresses.isDefault), asc(customerAddresses.label), asc(customerAddresses.createdAt));
-  const [orderRows, paymentRows, subscriptionRows, chargeRows] = await Promise.all([
+  const [orderRows, subscriptionRows] = await Promise.all([
     db
       .select({
         id: orders.id,
+        createdAt: orders.createdAt,
+        fulfillmentMode: orders.fulfillmentMode,
         orderNumber: orders.orderNumber,
         paymentStatus: orders.paymentStatus,
+        placedAt: orders.placedAt,
         scheduledDate: orders.scheduledDate,
+        source: orders.source,
         status: orders.status,
         totalAmount: orders.totalAmount,
       })
       .from(orders)
       .where(and(eq(orders.tenantId, tenantId), eq(orders.customerId, customer.id)))
-      .orderBy(desc(orders.createdAt))
-      .limit(12),
-    db
-      .select({
-        id: payments.id,
-        amount: payments.amount,
-        method: payments.method,
-        paidAt: payments.paidAt,
-        status: payments.status,
-      })
-      .from(payments)
-      .where(and(eq(payments.tenantId, tenantId), eq(payments.customerId, customer.id)))
-      .orderBy(desc(payments.createdAt))
-      .limit(12),
+      .orderBy(desc(orders.createdAt)),
     db
       .select({
         id: subscriptions.id,
+        billingCycle: subscriptions.billingCycle,
+        createdAt: subscriptions.createdAt,
+        endDate: subscriptions.endDate,
+        priceMode: subscriptions.priceMode,
+        startDate: subscriptions.startDate,
         subscriptionNumber: subscriptions.subscriptionNumber,
         status: subscriptions.status,
-        startDate: subscriptions.startDate,
-        endDate: subscriptions.endDate,
         totalAmount: subscriptions.totalAmount,
       })
       .from(subscriptions)
       .where(and(eq(subscriptions.tenantId, tenantId), eq(subscriptions.customerId, customer.id)))
       .orderBy(desc(subscriptions.createdAt))
-      .limit(12),
-    db
-      .select({
-        id: subscriptionCharges.id,
-        amount: subscriptionCharges.amount,
-        periodStartDate: subscriptionCharges.periodStartDate,
-        periodEndDate: subscriptionCharges.periodEndDate,
-        status: subscriptionCharges.status,
-        subscriptionId: subscriptionCharges.subscriptionId,
-        subscriptionNumber: subscriptions.subscriptionNumber,
-      })
-      .from(subscriptionCharges)
-      .innerJoin(subscriptions, and(eq(subscriptions.tenantId, tenantId), eq(subscriptions.id, subscriptionCharges.subscriptionId)))
-      .where(and(eq(subscriptionCharges.tenantId, tenantId), eq(subscriptionCharges.customerId, customer.id)))
-      .orderBy(desc(subscriptionCharges.periodStartDate))
-      .limit(12),
   ]);
 
   return {
@@ -481,8 +483,135 @@ export async function getTenantCustomer(customerId: string): Promise<CustomerDet
     updatedAt: customer.updatedAt,
     whatsappPhone: customer.whatsappPhone,
     orders: orderRows,
-    payments: paymentRows,
     subscriptions: subscriptionRows,
-    subscriptionCharges: chargeRows,
+  };
+}
+
+function numberFrom(value: string | number | null | undefined) {
+  return Number(value ?? 0) || 0;
+}
+
+export async function getTenantCustomerStats(customerId: string): Promise<CustomerStats | null> {
+  const user = await getCurrentUser();
+
+  if (!user) {
+    return null;
+  }
+
+  const tenant = await ensureTenantForUser(user);
+
+  if (!tenant) {
+    return null;
+  }
+
+  const tenantId = getCurrentTenantId(user);
+  const [customer] = await db
+    .select({ id: customers.id })
+    .from(customers)
+    .where(and(eq(customers.tenantId, tenantId), eq(customers.id, customerId)))
+    .limit(1);
+
+  if (!customer) {
+    return null;
+  }
+
+  const [orderRows, subscriptionRows, chargeRows, paymentRows] = await Promise.all([
+    db
+      .select({
+        createdAt: orders.createdAt,
+        paymentStatus: orders.paymentStatus,
+        scheduledDate: orders.scheduledDate,
+        status: orders.status,
+        totalAmount: orders.totalAmount,
+      })
+      .from(orders)
+      .where(and(eq(orders.tenantId, tenantId), eq(orders.customerId, customer.id)))
+      .orderBy(desc(orders.createdAt)),
+    db
+      .select({
+        status: subscriptions.status,
+        totalAmount: subscriptions.totalAmount,
+      })
+      .from(subscriptions)
+      .where(and(eq(subscriptions.tenantId, tenantId), eq(subscriptions.customerId, customer.id))),
+    db
+      .select({
+        amount: subscriptionCharges.amount,
+        id: subscriptionCharges.id,
+        status: subscriptionCharges.status,
+      })
+      .from(subscriptionCharges)
+      .where(and(eq(subscriptionCharges.tenantId, tenantId), eq(subscriptionCharges.customerId, customer.id))),
+    db
+      .select({
+        amount: payments.amount,
+        id: payments.id,
+        paidAt: payments.paidAt,
+        status: payments.status,
+      })
+      .from(payments)
+      .where(and(eq(payments.tenantId, tenantId), eq(payments.customerId, customer.id)))
+      .orderBy(desc(payments.paidAt), desc(payments.createdAt)),
+  ]);
+
+  const paymentIds = paymentRows.map((payment) => payment.id);
+  const allocationRows = paymentIds.length > 0
+    ? await db
+        .select({
+          amount: paymentAllocations.amount,
+          orderId: paymentAllocations.orderId,
+          paymentId: paymentAllocations.paymentId,
+          subscriptionChargeId: paymentAllocations.subscriptionChargeId,
+        })
+        .from(paymentAllocations)
+        .where(and(eq(paymentAllocations.tenantId, tenantId), inArray(paymentAllocations.paymentId, paymentIds)))
+    : [];
+
+  const totalOrderAmount = orderRows.reduce((sum, order) => sum + numberFrom(order.totalAmount), 0);
+  const totalSubscriptionAmount = subscriptionRows.reduce((sum, subscription) => sum + numberFrom(subscription.totalAmount), 0);
+  const subscriptionBilledAmount = chargeRows
+    .filter((charge) => charge.status !== "cancelled")
+    .reduce((sum, charge) => sum + numberFrom(charge.amount), 0);
+  const totalPaymentAmount = paymentRows.reduce((sum, payment) => sum + numberFrom(payment.amount), 0);
+  const totalPaidAmount = paymentRows
+    .filter((payment) => payment.status === "successful")
+    .reduce((sum, payment) => sum + numberFrom(payment.amount), 0);
+  const totalAllocatedAmount = allocationRows.reduce((sum, allocation) => sum + numberFrom(allocation.amount), 0);
+  const orderAllocatedAmount = allocationRows
+    .filter((allocation) => allocation.orderId)
+    .reduce((sum, allocation) => sum + numberFrom(allocation.amount), 0);
+  const subscriptionAllocatedAmount = allocationRows
+    .filter((allocation) => allocation.subscriptionChargeId)
+    .reduce((sum, allocation) => sum + numberFrom(allocation.amount), 0);
+  const lastPaymentAt = paymentRows.reduce<Date | null>((latest, payment) => {
+    if (!payment.paidAt) {
+      return latest;
+    }
+
+    return !latest || payment.paidAt > latest ? payment.paidAt : latest;
+  }, null);
+
+  return {
+    activeSubscriptions: subscriptionRows.filter((subscription) => subscription.status === "active").length,
+    averageOrderValue: orderRows.length > 0 ? totalOrderAmount / orderRows.length : 0,
+    completedOrders: orderRows.filter((order) => order.status === "delivered").length,
+    lastOrderDate: orderRows[0]?.scheduledDate ?? null,
+    lastPaymentAt: lastPaymentAt?.toISOString() ?? null,
+    orderCount: orderRows.length,
+    orderOutstandingAmount: Math.max(0, totalOrderAmount - orderAllocatedAmount),
+    orderPaidCount: orderRows.filter((order) => order.paymentStatus === "paid").length,
+    orderPendingCount: orderRows.filter((order) => order.status !== "delivered" && order.status !== "cancelled").length,
+    orderUnpaidOrPartialCount: orderRows.filter((order) => order.paymentStatus === "unpaid" || order.paymentStatus === "partial").length,
+    paymentCount: paymentRows.length,
+    subscriptionBilledAmount,
+    subscriptionCount: subscriptionRows.length,
+    subscriptionOutstandingAmount: Math.max(0, subscriptionBilledAmount - subscriptionAllocatedAmount),
+    subscriptionPaidCharges: chargeRows.filter((charge) => charge.status === "paid").length,
+    subscriptionTotalAmount: totalSubscriptionAmount,
+    totalAllocatedAmount,
+    totalOrderAmount,
+    totalPaidAmount,
+    totalPaymentAmount,
+    totalUnallocatedAmount: Math.max(0, totalPaymentAmount - totalAllocatedAmount),
   };
 }

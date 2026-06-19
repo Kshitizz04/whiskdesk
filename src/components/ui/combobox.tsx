@@ -41,7 +41,7 @@ export function Combobox({
       <PopoverTrigger asChild>
         <Button
           aria-expanded={open}
-          className="w-full justify-between"
+          className="w-full justify-between min-w-0"
           disabled={disabled}
           role="combobox"
           type="button"

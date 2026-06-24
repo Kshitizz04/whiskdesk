@@ -203,6 +203,7 @@ type TenantVariant = {
   pricingUnit: string;
   menuItemId: string;
   itemName: string;
+  prepTimeMinutes: number | null;
   categoryId: string;
   categoryName: string;
 };
@@ -403,6 +404,7 @@ async function getTenantVariants(tenantId: string, variantIds: string[]) {
       pricingUnit: menuItemVariants.pricingUnit,
       menuItemId: menuItems.id,
       itemName: menuItems.name,
+      prepTimeMinutes: menuItems.prepTimeMinutes,
       categoryId: menuCategories.id,
       categoryName: menuCategories.name,
     })
@@ -1073,6 +1075,7 @@ export async function createSubscription(input: CreateSubscriptionInput) {
                 itemName: item.variant.itemName,
                 variantName: item.variant.variantName,
                 categoryName: item.variant.categoryName,
+                prepTimeMinutes: item.variant.prepTimeMinutes,
               },
               customerNote: item.customerNote,
               kitchenNote: item.kitchenNote,
@@ -1429,6 +1432,7 @@ export async function updateSubscription(input: UpdateSubscriptionInput) {
             itemName: item.variant.itemName,
             variantName: item.variant.variantName,
             categoryName: item.variant.categoryName,
+            prepTimeMinutes: item.variant.prepTimeMinutes,
           },
           customerNote: item.customerNote,
           kitchenNote: item.kitchenNote,

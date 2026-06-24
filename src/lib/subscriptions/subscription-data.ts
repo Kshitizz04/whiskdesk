@@ -123,6 +123,7 @@ export type SubscriptionMenuItemOption = {
   categoryName: string;
   name: string;
   description: string | null;
+  prepTimeMinutes: number | null;
 };
 
 export type SubscriptionMenuVariantOption = {
@@ -597,6 +598,7 @@ export async function getSubscriptionCreationData(): Promise<SubscriptionCreatio
         categoryName: menuCategories.name,
         name: menuItems.name,
         description: menuItems.description,
+        prepTimeMinutes: menuItems.prepTimeMinutes,
       })
       .from(menuItems)
       .innerJoin(menuCategories, eq(menuCategories.id, menuItems.categoryId))

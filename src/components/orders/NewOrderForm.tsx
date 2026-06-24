@@ -15,11 +15,9 @@ import type { OrderCreationData } from "@/lib/orders/order-data";
 import {
   fulfillmentModeLabel,
   fulfillmentModeOptions,
-  orderPaymentStatusOptions,
   orderSourceOptions,
   orderStatusOptions,
   type FulfillmentMode,
-  type OrderPaymentStatus,
   type OrderSource,
   type OrderStatus,
 } from "@/lib/orders/order-options";
@@ -231,7 +229,6 @@ export function NewOrderForm({ data, initialCustomerId = "" }: NewOrderFormProps
   const [source, setSource] = useState<OrderSource>("manual");
   const [fulfillmentMode, setFulfillmentMode] = useState<FulfillmentMode>(tenantSettings.defaultFulfillmentMode);
   const [status, setStatus] = useState<OrderStatus>("confirmed");
-  const [paymentStatus, setPaymentStatus] = useState<OrderPaymentStatus>("unpaid");
   const [scheduledDate, setScheduledDate] = useState(todayDate);
   const [slotId, setSlotId] = useState(data.slots[0]?.id ?? "");
   const [requestedTime, setRequestedTime] = useState("");
@@ -377,7 +374,6 @@ export function NewOrderForm({ data, initialCustomerId = "" }: NewOrderFormProps
       source,
       fulfillmentMode: activeFulfillmentMode,
       status,
-      paymentStatus,
       scheduledDate,
       slotId: slotId === "none" ? null : slotId || null,
       requestedTime: requestedTime || null,
@@ -536,14 +532,6 @@ export function NewOrderForm({ data, initialCustomerId = "" }: NewOrderFormProps
           <label className="grid gap-1.5">
             <FieldLabel>Status</FieldLabel>
             <Combobox onValueChange={(value) => setStatus(value as OrderStatus)} options={[...orderStatusOptions]} value={status} />
-          </label>
-          <label className="grid gap-1.5">
-            <FieldLabel>Payment</FieldLabel>
-            <Combobox
-              onValueChange={(value) => setPaymentStatus(value as OrderPaymentStatus)}
-              options={[...orderPaymentStatusOptions]}
-              value={paymentStatus}
-            />
           </label>
         </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

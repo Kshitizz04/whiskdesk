@@ -26,7 +26,6 @@ const idSchema = z.string().uuid();
 const sourceSchema = z.enum(["manual", "phone", "whatsapp", "storefront"]);
 const fulfillmentModeSchema = z.enum(["delivery", "pickup", "dine_in"]);
 const orderStatusSchema = z.enum(["draft", "confirmed", "in_prep", "ready", "out_for_delivery", "delivered", "cancelled"]);
-const paymentStatusSchema = z.enum(["unpaid", "partial", "paid", "refunded"]);
 const timeSchema = z
   .string()
   .trim()
@@ -91,7 +90,6 @@ const createOrderInputSchema = z.object({
   source: sourceSchema.default("manual"),
   fulfillmentMode: fulfillmentModeSchema,
   status: orderStatusSchema.default("confirmed"),
-  paymentStatus: paymentStatusSchema.default("unpaid"),
   scheduledDate: z
     .string()
     .trim()
@@ -130,6 +128,7 @@ const updateLineItemInputSchema = lineItemInputSchema.extend({
       itemName: z.string().trim().min(1).max(180),
       variantName: optionalTextSchema(120),
       categoryName: optionalTextSchema(120),
+      prepTimeMinutes: z.coerce.number().int().min(0).max(1440).optional().nullable(),
       customFields: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])).optional(),
     })
     .optional()
@@ -146,7 +145,7 @@ const updateLineItemInputSchema = lineItemInputSchema.extend({
     .nullable(),
 });
 
-const updateOrderInputSchema = createOrderInputSchema.omit({ customer: true, items: true, paymentStatus: true }).extend({
+const updateOrderInputSchema = createOrderInputSchema.omit({ customer: true, items: true }).extend({
   id: idSchema,
   customerSnapshot: orderCustomerSnapshotInputSchema,
   deliveryAddressSnapshot: orderAddressSnapshotInputSchema,
@@ -183,6 +182,7 @@ type VariantRow = {
   pricingUnit: string;
   menuItemId: string;
   itemName: string;
+  prepTimeMinutes: number | null;
   categoryId: string;
   categoryName: string;
 };
@@ -321,6 +321,7 @@ async function getTenantVariants(tenantId: string, variantIds: string[]) {
       pricingUnit: menuItemVariants.pricingUnit,
       menuItemId: menuItems.id,
       itemName: menuItems.name,
+      prepTimeMinutes: menuItems.prepTimeMinutes,
       categoryId: menuCategories.id,
       categoryName: menuCategories.name,
     })
@@ -382,6 +383,7 @@ function addressSnapshot(address: TenantAddress | null) {
 function revalidateOrderPaths(orderId?: string, customerId?: string | null) {
   revalidatePath("/orders");
   revalidatePath("/payments");
+  revalidatePath("/prep-board");
 
   if (orderId) {
     revalidatePath(`/orders/${orderId}`);
@@ -598,7 +600,7 @@ export async function createOrder(input: CreateOrderInput) {
             taxAmount: toMoneyValue(taxAmount),
             roundingAmount: "0.00",
             totalAmount: toMoneyValue(totalAmount),
-            paymentStatus: data.paymentStatus,
+            paymentStatus: orderPaymentStatusFor(totalAmount, 0),
             notes: data.notes,
             internalNotes: data.internalNotes,
           })
@@ -628,6 +630,7 @@ export async function createOrder(input: CreateOrderInput) {
               itemName: variant.itemName,
               variantName: variant.variantName,
               categoryName: variant.categoryName,
+              prepTimeMinutes: variant.prepTimeMinutes,
             },
             customerNote: item.customerNote,
             kitchenNote: item.kitchenNote,
@@ -776,6 +779,7 @@ export async function updateOrder(input: UpdateOrderInput) {
           itemName: variant.itemName,
           variantName: variant.variantName,
           categoryName: variant.categoryName,
+          prepTimeMinutes: variant.prepTimeMinutes,
         },
         customerNote: item.customerNote,
         kitchenNote: item.kitchenNote,
@@ -899,6 +903,7 @@ export async function refreshOrderItemMenuSnapshot(orderIdInput: string, orderIt
         itemName: variant.itemName,
         variantName: variant.variantName,
         categoryName: variant.categoryName,
+        prepTimeMinutes: variant.prepTimeMinutes,
       },
     })
     .where(and(eq(orderItems.tenantId, tenantId), eq(orderItems.orderId, orderId), eq(orderItems.id, orderItemId)));

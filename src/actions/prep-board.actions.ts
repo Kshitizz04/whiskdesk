@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import { db, subscriptionServiceLogs, subscriptionServices } from "@/lib/db";
+import { db, orders, subscriptionServiceLogs, subscriptionServices } from "@/lib/db";
 import { featurePolicies } from "@/lib/features/tenant-features";
 import { assertTenantFeatureAccess } from "@/lib/features/tenant-feature-access";
 
@@ -18,7 +18,34 @@ const updateSubscriptionPrepStatusInputSchema = z.object({
   status: z.enum(["scheduled", "served", "skipped", "cancelled"]),
 });
 
+const updateOrderPrepStatusInputSchema = z.object({
+  orderId: z.string().uuid(),
+  status: z.enum(["draft", "confirmed", "in_prep", "ready", "out_for_delivery", "delivered", "cancelled"]),
+});
+
 export type UpdateSubscriptionPrepStatusInput = z.input<typeof updateSubscriptionPrepStatusInputSchema>;
+export type UpdateOrderPrepStatusInput = z.input<typeof updateOrderPrepStatusInputSchema>;
+
+export async function updateOrderPrepStatus(input: UpdateOrderPrepStatusInput) {
+  const tenantId = await assertTenantFeatureAccess(featurePolicies.prepBoard, "Prep board is disabled for this workspace.");
+  const data = updateOrderPrepStatusInputSchema.parse(input);
+
+  const [order] = await db
+    .update(orders)
+    .set({ status: data.status, updatedAt: new Date() })
+    .where(and(eq(orders.tenantId, tenantId), eq(orders.id, data.orderId)))
+    .returning({ id: orders.id });
+
+  if (!order) {
+    throw new Error("Order was not found for this tenant.");
+  }
+
+  revalidatePath("/prep-board");
+  revalidatePath(`/orders/${order.id}`);
+  revalidatePath("/orders");
+
+  return { id: order.id };
+}
 
 export async function updateSubscriptionPrepStatus(input: UpdateSubscriptionPrepStatusInput) {
   const tenantId = await assertTenantFeatureAccess(featurePolicies.prepBoard, "Prep board is disabled for this workspace.");

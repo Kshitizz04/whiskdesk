@@ -384,6 +384,7 @@ function revalidateAllocationPaths(paymentId?: string, targets: (TargetRef | nul
   revalidatePath("/payments");
   revalidatePath("/orders");
   revalidatePath("/subscriptions");
+  revalidatePath("/prep-board");
 
   if (paymentId) {
     revalidatePath(`/payments/${paymentId}`);

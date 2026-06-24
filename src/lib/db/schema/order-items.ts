@@ -17,6 +17,7 @@ export type OrderItemMenuSnapshot = {
   itemName: string;
   variantName?: string | null;
   categoryName?: string | null;
+  prepTimeMinutes?: number | null;
   customFields?: Record<string, string | number | boolean | null>;
 };
 

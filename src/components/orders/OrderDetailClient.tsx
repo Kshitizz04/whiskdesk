@@ -91,6 +91,7 @@ function itemStateFrom(order: NonNullable<OrderDetail>, item: NonNullable<OrderD
       itemName: item.itemName,
       variantName: item.variantName,
       categoryName: item.categoryName,
+      prepTimeMinutes: menuItem?.prepTimeMinutes ?? null,
     },
     quantity: String(Math.max(1, Math.trunc(Number(item.quantity) || 1))),
     selectedOptionsSnapshot: selectedOptionsFrom(item.selectedOptionsSnapshot),
@@ -117,6 +118,7 @@ function newItem(order: NonNullable<OrderDetail>): ItemState {
       itemName: menuItem?.name ?? "Item",
       variantName: variant?.name,
       categoryName: menuItem?.categoryName,
+      prepTimeMinutes: menuItem?.prepTimeMinutes ?? null,
     },
     quantity: "1",
     selectedOptionsSnapshot: [],
@@ -160,11 +162,16 @@ function snapshotFor(order: NonNullable<OrderDetail>, item: ItemState) {
     itemName: menuItem?.name ?? stringFrom(item.menuItemSnapshot?.itemName) ?? "Item",
     variantName: variant?.name ?? stringFrom(item.menuItemSnapshot?.variantName),
     categoryName: menuItem?.categoryName ?? stringFrom(item.menuItemSnapshot?.categoryName),
+    prepTimeMinutes: menuItem?.prepTimeMinutes ?? numberFrom(item.menuItemSnapshot?.prepTimeMinutes),
   };
 }
 
 function stringFrom(value: unknown) {
   return typeof value === "string" && value.trim() ? value : undefined;
+}
+
+function numberFrom(value: unknown) {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
 function selectedOptionsFrom(value: Record<string, unknown>[] | null): SelectedOptionSnapshot[] {

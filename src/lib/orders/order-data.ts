@@ -105,6 +105,7 @@ export type OrderMenuItemOption = {
   categoryName: string;
   name: string;
   description: string | null;
+  prepTimeMinutes: number | null;
 };
 
 export type OrderMenuVariantOption = {
@@ -611,6 +612,7 @@ export async function getOrderCreationData(): Promise<OrderCreationData> {
         categoryName: menuCategories.name,
         name: menuItems.name,
         description: menuItems.description,
+        prepTimeMinutes: menuItems.prepTimeMinutes,
       })
       .from(menuItems)
       .innerJoin(
@@ -801,6 +803,7 @@ export async function getTenantOrder(orderId: string): Promise<OrderDetail> {
         categoryName: menuCategories.name,
         name: menuItems.name,
         description: menuItems.description,
+        prepTimeMinutes: menuItems.prepTimeMinutes,
       })
       .from(menuItems)
       .innerJoin(

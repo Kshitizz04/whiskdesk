@@ -3,8 +3,17 @@ import { Empty, EmptyTitle } from "@/components/ui/empty";
 import { getPrepBoardData } from "@/lib/prep-board/prep-board-data";
 import Link from "next/link";
 
-export default async function PrepBoardPage() {
-  const data = await getPrepBoardData();
+type PrepBoardPageProps = {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+};
+
+function singleParam(value: string | string[] | undefined) {
+  return Array.isArray(value) ? value[0] : value;
+}
+
+export default async function PrepBoardPage({ searchParams }: PrepBoardPageProps) {
+  const params = await searchParams;
+  const data = await getPrepBoardData(singleParam(params.date));
 
   if (data.status !== "authenticated") {
     return (
@@ -36,7 +45,7 @@ export default async function PrepBoardPage() {
           New order
         </Link>
       </header>
-      <PrepBoardClient date={data.date} rows={data.rows} />
+      <PrepBoardClient date={data.date} rows={data.rows} slots={data.slots} timezone={data.timezone} />
     </section>
   );
 }

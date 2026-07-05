@@ -5,6 +5,7 @@ import { and, asc, eq, gte, inArray, isNull, lt, lte, or } from "drizzle-orm";
 import {
   customers,
   db,
+  fulfillmentSlots,
   menuItems,
   orderItems,
   orders,
@@ -35,6 +36,13 @@ export type PrepBoardStatus =
   | "cancelled";
 
 export type PrepBoardPaymentStatus = "unpaid" | "partial" | "paid" | "refunded" | "cancelled";
+
+export type PrepBoardSlotOption = {
+  endTime: string;
+  id: string;
+  name: string;
+  startTime: string;
+};
 
 export type PrepBoardPayment = {
   allocatedAmount: string;
@@ -67,6 +75,7 @@ export type PrepBoardRow = {
   fulfillmentMode: "delivery" | "pickup" | "dine_in";
   fulfillmentTime: string | null;
   fulfillmentTimeSource: "created" | "missing" | "requested" | "slot";
+  hasNotes: boolean;
   href: string;
   id: string;
   items: PrepBoardItem[];
@@ -76,7 +85,11 @@ export type PrepBoardRow = {
   prepTimeMinutes: number | null;
   section: "active" | "completed";
   serviceId: string | null;
+  slotEndTime: string | null;
+  slotId: string | null;
   slotName: string | null;
+  slotStartTime: string | null;
+  source: "manual" | "phone" | "whatsapp" | "storefront" | null;
   status: PrepBoardStatus;
   subscriptionId: string | null;
   title: string;
@@ -86,12 +99,14 @@ export type PrepBoardData =
   | {
       date: string;
       rows: PrepBoardRow[];
+      slots: PrepBoardSlotOption[];
       status: "authenticated";
       timezone: string;
     }
   | {
       date: string;
       rows: [];
+      slots: [];
       status: "disabled" | "missing_tenant" | "unauthenticated";
       timezone: string;
     };
@@ -356,13 +371,26 @@ export async function getPrepBoardData(rawDate?: string): Promise<PrepBoardData>
     return {
       date: normalizeDate(rawDate, fallbackTimezone),
       rows: [],
+      slots: [],
       status: access.status,
       timezone: fallbackTimezone,
     };
   }
 
   const tenantId = access.tenantId;
-  const timezone = await getTenantTimezone(tenantId);
+  const [timezone, slots] = await Promise.all([
+    getTenantTimezone(tenantId),
+    db
+      .select({
+        endTime: fulfillmentSlots.endTime,
+        id: fulfillmentSlots.id,
+        name: fulfillmentSlots.name,
+        startTime: fulfillmentSlots.startTime,
+      })
+      .from(fulfillmentSlots)
+      .where(and(eq(fulfillmentSlots.tenantId, tenantId), eq(fulfillmentSlots.isActive, true)))
+      .orderBy(asc(fulfillmentSlots.sortOrder), asc(fulfillmentSlots.startTime), asc(fulfillmentSlots.name)),
+  ]);
   const date = normalizeDate(rawDate, timezone);
   const createdRange = localDateRangeUtc(date, timezone);
 
@@ -381,8 +409,11 @@ export async function getPrepBoardData(rawDate?: string): Promise<PrepBoardData>
       paymentStatus: orders.paymentStatus,
       requestedTime: orders.requestedTime,
       scheduledDate: orders.scheduledDate,
+      slotEndTime: orders.slotEndTime,
+      slotId: orders.slotId,
       slotName: orders.slotName,
       slotStartTime: orders.slotStartTime,
+      source: orders.source,
       status: orders.status,
       totalAmount: orders.totalAmount,
     })
@@ -486,6 +517,8 @@ export async function getPrepBoardData(rawDate?: string): Promise<PrepBoardData>
       selectedOptionsSnapshot: subscriptionServices.selectedOptionsSnapshot,
       serviceDescription: subscriptionServices.serviceDescription,
       serviceName: subscriptionServices.serviceName,
+      slotEndTime: subscriptionServices.slotEndTime,
+      slotId: subscriptionServices.slotId,
       slotName: subscriptionServices.slotName,
       slotStartTime: subscriptionServices.slotStartTime,
       sourceType: subscriptionServices.sourceType,
@@ -660,6 +693,7 @@ export async function getPrepBoardData(rawDate?: string): Promise<PrepBoardData>
       const time = fulfillmentTime(order.requestedTime, order.slotStartTime, order.createdAt, timezone);
       const totals = orderPaymentByOrderId.get(order.id) ?? { allocated: 0, successful: 0 };
       const totalAmount = Number(order.totalAmount);
+      const hasItemNotes = items.some((item) => Boolean(item.customerNote || item.kitchenNote));
 
       return {
         addressText: addressText(order.deliveryAddressSnapshot),
@@ -671,6 +705,7 @@ export async function getPrepBoardData(rawDate?: string): Promise<PrepBoardData>
         fulfillmentMode: order.fulfillmentMode,
         fulfillmentTime: time.value,
         fulfillmentTimeSource: time.source,
+        hasNotes: Boolean(order.internalNotes || order.notes || hasItemNotes),
         href: `/orders/${order.id}`,
         id: `order-${order.id}`,
         items,
@@ -689,7 +724,11 @@ export async function getPrepBoardData(rawDate?: string): Promise<PrepBoardData>
         prepTimeMinutes,
         section: orderSection(order.status),
         serviceId: null,
+        slotEndTime: order.slotEndTime,
+        slotId: order.slotId,
         slotName: order.slotName,
+        slotStartTime: order.slotStartTime,
+        source: order.source,
         status: order.status,
         subscriptionId: null,
         title: order.orderNumber,
@@ -707,6 +746,7 @@ export async function getPrepBoardData(rawDate?: string): Promise<PrepBoardData>
       const charge = currentCharges.length === 1 ? currentCharges[0] : payableCharges.length === 1 ? payableCharges[0] : null;
       const chargeTotals = charge ? chargePaymentByChargeId.get(charge.id) ?? { allocated: 0, successful: 0 } : null;
       const chargeAmount = charge ? Number(charge.amount) : 0;
+      const hasItemNotes = items.some((item) => Boolean(item.customerNote || item.kitchenNote));
       const quickPayDisabledReason =
         !charge
           ? currentCharges.length === 0
@@ -726,6 +766,7 @@ export async function getPrepBoardData(rawDate?: string): Promise<PrepBoardData>
         fulfillmentMode: service.fulfillmentMode,
         fulfillmentTime: time.value,
         fulfillmentTimeSource: time.source,
+        hasNotes: Boolean(service.serviceDescription || optionText || hasItemNotes),
         href: `/subscriptions/${service.subscriptionId}`,
         id: `subscription-${service.id}`,
         items,
@@ -755,7 +796,11 @@ export async function getPrepBoardData(rawDate?: string): Promise<PrepBoardData>
         prepTimeMinutes,
         section: subscriptionSection(status),
         serviceId: service.id,
+        slotEndTime: service.slotEndTime,
+        slotId: service.slotId,
         slotName: service.slotName,
+        slotStartTime: service.slotStartTime,
+        source: null,
         status,
         subscriptionId: service.subscriptionId,
         title: dayMenu?.title ?? service.serviceName,
@@ -763,5 +808,5 @@ export async function getPrepBoardData(rawDate?: string): Promise<PrepBoardData>
     }),
   ].sort(sortRows);
 
-  return { date, rows, status: "authenticated", timezone };
+  return { date, rows, slots, status: "authenticated", timezone };
 }

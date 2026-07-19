@@ -17,7 +17,7 @@ export default async function PrepBoardPage({ searchParams }: PrepBoardPageProps
 
   if (data.status !== "authenticated") {
     return (
-      <section className="mx-auto w-full max-w-8xl px-4 py-5 md:px-8 md:py-8">
+      <section className="w-full px-4 py-5 md:px-8 md:py-8">
         <Empty>
           <EmptyTitle>
             {data.status === "disabled"
@@ -32,7 +32,7 @@ export default async function PrepBoardPage({ searchParams }: PrepBoardPageProps
   }
 
   return (
-    <section className="mx-auto flex w-full max-w-8xl flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
+    <section className="flex w-full flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-sm font-semibold text-muted-foreground">Prep Board</p>

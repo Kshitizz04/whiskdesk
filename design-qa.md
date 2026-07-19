@@ -1,0 +1,47 @@
+# Orders list design QA
+
+Source visual truth: User-supplied desktop and mobile Orders-list reference image in this conversation.
+
+Implementation target: `src/app/(home)/orders/page.tsx` and `src/components/orders/OrdersTable.tsx`.
+
+Viewport and state: desktop and mobile list views, default Orders state.
+
+## Evidence
+
+- Source capture: available in the conversation.
+- Implementation capture: unavailable. The configured in-app browser has no available surfaces, so a browser-rendered local screenshot and console check could not be captured.
+- Focused-region comparison: not performed because the rendered implementation artifact is unavailable.
+
+## Required fidelity surfaces
+
+- Fonts and typography: implemented with the project’s existing type scale; browser verification blocked.
+- Spacing and layout rhythm: implemented for the reference’s dense desktop table and stacked mobile cards; browser verification blocked.
+- Colors and visual tokens: uses existing WhiskDesk neutral, navy, teal, and semantic status tokens; browser verification blocked.
+- Image quality and asset fidelity: no new image assets are required by the Orders reference; existing product navigation assets are unchanged.
+- Copy and content: implemented with Orders, Due today, Unpaid value, date-gated export, and inline filter copy.
+
+## Primary interactions implemented
+
+- Filters update the URL as values change; Clear all resets them.
+- Date ranges wait for the completed start/end selection before navigating.
+- Quick table-header chips toggle on and off, with All clearing their filters.
+- Order rows and mobile cards open the order detail.
+- Export requires both dates, uses the shared date-range picker, and opens in a compact modal.
+- Exports are generated as native `.xlsx` workbooks so the file extension and payload format match.
+- Column visibility, table-header density, in-table pagination, filter drawer, and deletion controls remain interactive.
+
+## Findings
+
+- [P1] Browser-rendered comparison is blocked.
+  Evidence: browser discovery returned no available in-app browser surfaces.
+  Impact: visual fidelity and browser console state cannot be verified against the supplied reference.
+  Fix: reconnect an in-app browser, capture desktop and 390px mobile states, and compare them with the reference.
+
+## Implementation checklist
+
+- [x] Build responsive Orders list.
+- [x] Add date-gated Excel-compatible export.
+- [x] Run lint and production build.
+- [ ] Capture and visually compare browser-rendered desktop and mobile states.
+
+final result: blocked

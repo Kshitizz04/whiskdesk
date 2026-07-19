@@ -62,6 +62,12 @@ export type OrderListRow = {
   totalAmount: string;
   createdAt: Date;
   notes: string | null;
+  itemsSummary: string;
+};
+
+export type OrderListMetrics = {
+  dueToday: number;
+  unpaidValue: string;
 };
 
 export type OrderSlotOption = {
@@ -140,6 +146,7 @@ export type OrderManagementData =
       status: "authenticated";
       filters: OrderListFilters;
       orders: OrderListRow[];
+      metrics: OrderListMetrics;
       pageCount: number;
       slots: OrderSlotOption[];
       total: number;
@@ -148,6 +155,7 @@ export type OrderManagementData =
       status: "feature_disabled" | "missing_tenant" | "unauthenticated";
       filters: OrderListFilters;
       orders: [];
+      metrics: OrderListMetrics;
       pageCount: 0;
       slots: [];
       total: 0;
@@ -277,6 +285,8 @@ const defaultFilters: OrderListFilters = {
   source: "all",
   status: "all",
 };
+
+const emptyMetrics: OrderListMetrics = { dueToday: 0, unpaidValue: "0" };
 
 function firstParam(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] : value;
@@ -445,7 +455,7 @@ export async function getOrderManagementData(
   const auth = await getAuthenticatedTenant();
 
   if (auth.status !== "authenticated") {
-    return { status: auth.status, filters, orders: [], pageCount: 0, slots: [], total: 0 };
+    return { status: auth.status, filters, metrics: emptyMetrics, orders: [], pageCount: 0, slots: [], total: 0 };
   }
 
   const tenantId = auth.tenantId;
@@ -507,13 +517,22 @@ export async function getOrderManagementData(
   }
 
   const whereClause = and(...conditions);
-  const [countRows, slots] = await Promise.all([
+  const [countRows, slots, metricRows] = await Promise.all([
     db
       .select({ total: count() })
       .from(orders)
       .innerJoin(customers, eq(orders.customerId, customers.id))
       .where(whereClause),
     getActiveSlots(tenantId),
+    db
+      .select({
+        paymentStatus: orders.paymentStatus,
+        scheduledDate: orders.scheduledDate,
+        status: orders.status,
+        totalAmount: orders.totalAmount,
+      })
+      .from(orders)
+      .where(eq(orders.tenantId, tenantId)),
   ]);
   const totalRows = Number(countRows[0]?.total ?? 0);
   const pageCount = Math.max(1, Math.ceil(totalRows / filters.pageSize));
@@ -545,14 +564,160 @@ export async function getOrderManagementData(
     .limit(filters.pageSize)
     .offset(offset);
 
+  const itemRows =
+    orderRows.length === 0
+      ? []
+      : await db
+          .select({
+            itemName: orderItems.itemName,
+            orderId: orderItems.orderId,
+            quantity: orderItems.quantity,
+          })
+          .from(orderItems)
+          .where(and(eq(orderItems.tenantId, tenantId), inArray(orderItems.orderId, orderRows.map((order) => order.id))))
+          .orderBy(asc(orderItems.itemName));
+  const itemSummaryByOrder = new Map<string, string[]>();
+
+  for (const item of itemRows) {
+    const summary = itemSummaryByOrder.get(item.orderId) ?? [];
+    summary.push(`${Number(item.quantity)}x ${item.itemName}`);
+    itemSummaryByOrder.set(item.orderId, summary);
+  }
+
+  const today = new Date().toISOString().slice(0, 10);
+  const dueStatuses: OrderStatus[] = ["confirmed", "in_prep", "ready", "out_for_delivery"];
+  const metrics = metricRows.reduce<OrderListMetrics>(
+    (summary, order) => ({
+      dueToday:
+        summary.dueToday + (order.scheduledDate === today && dueStatuses.includes(order.status) ? 1 : 0),
+      unpaidValue:
+        String(
+          Number(summary.unpaidValue) +
+            (order.paymentStatus === "unpaid" || order.paymentStatus === "partial" ? Number(order.totalAmount) : 0),
+        ),
+    }),
+    emptyMetrics,
+  );
+
   return {
     status: "authenticated",
     filters: { ...filters, page },
-    orders: orderRows,
+    metrics,
+    orders: orderRows.map((order) => ({ ...order, itemsSummary: itemSummaryByOrder.get(order.id)?.join(", ") ?? "No items" })),
     pageCount,
     slots,
     total: totalRows,
   };
+}
+
+export type OrderExportRow = {
+  createdAt: Date;
+  customerName: string;
+  customerPhone: string;
+  fulfillmentMode: FulfillmentMode;
+  itemsSummary: string;
+  notes: string | null;
+  orderNumber: string;
+  paymentStatus: OrderPaymentStatus;
+  requestedTime: string | null;
+  scheduledDate: string;
+  slotName: string | null;
+  source: OrderSource;
+  status: OrderStatus;
+  totalAmount: string;
+};
+
+/**
+ * Returns the complete filtered data set for a dated export. The date guard is
+ * intentionally here, rather than only in the UI, so exports cannot be used to
+ * unintentionally download a workspace's entire order history.
+ */
+export async function getOrderExportData(
+  searchParams: Record<string, string | string[] | undefined>,
+): Promise<OrderExportRow[]> {
+  const filters = parseOrderFilters(searchParams);
+
+  if (!filters.createdFrom || !filters.createdTo) {
+    throw new Error("Choose both a start and end date before exporting orders.");
+  }
+
+  const auth = await getAuthenticatedTenant();
+
+  if (auth.status !== "authenticated") {
+    throw new Error("You do not have access to export orders.");
+  }
+
+  const minAmount = parseAmount(filters.minAmount);
+  const maxAmount = parseAmount(filters.maxAmount);
+  const createdFrom = parseDateStart(filters.createdFrom);
+  const createdTo = parseDateEnd(filters.createdTo);
+
+  if (!createdFrom || !createdTo || createdFrom > createdTo) {
+    throw new Error("Choose a valid date range before exporting orders.");
+  }
+
+  const conditions = [eq(orders.tenantId, auth.tenantId), eq(customers.tenantId, auth.tenantId)];
+
+  if (filters.source !== "all") conditions.push(eq(orders.source, filters.source));
+  if (filters.fulfillmentMode !== "all") conditions.push(eq(orders.fulfillmentMode, filters.fulfillmentMode));
+  if (filters.status !== "all") conditions.push(eq(orders.status, filters.status));
+  if (filters.paymentStatus !== "all") conditions.push(eq(orders.paymentStatus, filters.paymentStatus));
+  if (filters.slotName !== "all") conditions.push(eq(orders.slotName, filters.slotName));
+  if (minAmount) conditions.push(gte(orders.totalAmount, minAmount));
+  if (maxAmount) conditions.push(lte(orders.totalAmount, maxAmount));
+  conditions.push(gte(orders.createdAt, createdFrom), lte(orders.createdAt, createdTo));
+
+  if (filters.q) {
+    const pattern = `%${filters.q}%`;
+    const searchCondition = or(
+      ilike(orders.orderNumber, pattern),
+      ilike(orders.customerName, pattern),
+      ilike(orders.customerPhone, pattern),
+      ilike(customers.name, pattern),
+      ilike(customers.phone, pattern),
+    );
+    if (searchCondition) conditions.push(searchCondition);
+  }
+
+  const rows = await db
+    .select({
+      createdAt: orders.createdAt,
+      customerName: orders.customerName,
+      customerPhone: orders.customerPhone,
+      fulfillmentMode: orders.fulfillmentMode,
+      id: orders.id,
+      notes: orders.notes,
+      orderNumber: orders.orderNumber,
+      paymentStatus: orders.paymentStatus,
+      requestedTime: orders.requestedTime,
+      scheduledDate: orders.scheduledDate,
+      slotName: orders.slotName,
+      source: orders.source,
+      status: orders.status,
+      totalAmount: orders.totalAmount,
+    })
+    .from(orders)
+    .innerJoin(customers, eq(orders.customerId, customers.id))
+    .where(and(...conditions))
+    .orderBy(desc(orders.createdAt));
+
+  const itemRows =
+    rows.length === 0
+      ? []
+      : await db
+          .select({ itemName: orderItems.itemName, orderId: orderItems.orderId, quantity: orderItems.quantity })
+          .from(orderItems)
+          .where(and(eq(orderItems.tenantId, auth.tenantId), inArray(orderItems.orderId, rows.map((row) => row.id))))
+          .orderBy(asc(orderItems.itemName));
+  const itemsByOrder = new Map<string, string[]>();
+
+  for (const item of itemRows) {
+    const items = itemsByOrder.get(item.orderId) ?? [];
+    items.push(`${Number(item.quantity)}x ${item.itemName}`);
+    itemsByOrder.set(item.orderId, items);
+  }
+
+  return rows.map(({ id, ...order }) => ({ ...order, itemsSummary: itemsByOrder.get(id)?.join(", ") ?? "" }));
 }
 
 export async function getOrderCreationData(): Promise<OrderCreationData> {

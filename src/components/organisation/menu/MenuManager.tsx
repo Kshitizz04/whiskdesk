@@ -8,13 +8,11 @@ import {
   Edit3,
   Eye,
   EyeOff,
-  ImageIcon,
   Loader2,
   Plus,
   Search,
   Trash2,
 } from "lucide-react";
-import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { FormEvent, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -35,7 +33,6 @@ import {
   type CustomFieldInput,
   type MenuItemInput,
 } from "@/actions/menu.actions";
-import { ImageUpload } from "@/components/media/ImageUpload";
 import {
   AlertDialog,
   AlertDialogContent,
@@ -560,16 +557,7 @@ export function MenuManager({ categories, customFields, items, section }: MenuMa
                 <div className="grid gap-2 xl:grid-cols-2">
                   {group.items.map((item) => (
                     <article className="rounded-lg border border-border bg-card p-3 shadow-sm" key={item.id}>
-                      <div className="grid grid-cols-[56px_minmax(0,1fr)_auto] gap-3">
-                        <div className="relative size-14 overflow-hidden rounded-md border border-border bg-muted">
-                          {item.imageUrl ? (
-                            <Image alt={item.name} className="object-cover" fill sizes="56px" src={item.imageUrl} />
-                          ) : (
-                            <div className="grid size-full place-items-center text-muted-foreground">
-                              <ImageIcon aria-hidden="true" className="size-6" />
-                            </div>
-                          )}
-                        </div>
+                      <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-3">
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
                             <h4 className="truncate text-sm font-bold text-foreground">{item.name}</h4>
@@ -856,16 +844,6 @@ export function MenuManager({ categories, customFields, items, section }: MenuMa
                 <DrawerDescription>Set the item details used in orders and customer menus.</DrawerDescription>
               </DrawerHeader>
               <DrawerBody className="grid content-start gap-3">
-                {drawer.item ? (
-                  <ImageUpload
-                    alt={`${drawer.item.name} image`}
-                    label="Item image"
-                    ownerId={drawer.item.id}
-                    ownerType="menu_item"
-                    usage="menu_item_image"
-                    value={drawer.item.imageUrl}
-                  />
-                ) : null}
                 <label className="grid gap-1.5">
                   <FieldLabel>Category</FieldLabel>
                   <Combobox

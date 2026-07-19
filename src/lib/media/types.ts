@@ -1,7 +1,7 @@
 export const MEDIA_BUCKET = "media";
 
-export type MediaOwnerType = "tenant" | "menu_item";
-export type MediaUsage = "business_image" | "menu_item_image";
+export type MediaOwnerType = "tenant";
+export type MediaUsage = "business_image";
 
 export type PrepareMediaUploadInput = {
   ownerType: MediaOwnerType;

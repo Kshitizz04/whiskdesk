@@ -1,11 +1,11 @@
 "use server";
 
 import { randomUUID } from "crypto";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 
 import { getCurrentTenantId, getCurrentUser } from "@/lib/auth/session";
-import { db, mediaAssets, menuItems, tenants } from "@/lib/db";
+import { db, mediaAssets, tenants } from "@/lib/db";
 import {
   MEDIA_BUCKET,
   type CompleteMediaUploadInput,
@@ -25,26 +25,9 @@ const IMAGE_MIME_EXTENSIONS = {
 } as const;
 
 const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024;
-const MENU_REVALIDATION_PATHS = [
-  "/organisation/menu",
-  "/organisation/menu/items",
-  "/organisation/menu/categories",
-  "/organisation/menu/custom-fields",
-];
-
 function assertMediaOwnerUsage(input: Pick<PrepareMediaUploadInput, "ownerType" | "usage">) {
-  if (input.ownerType === "tenant" && input.usage !== "business_image") {
-    throw new Error("Tenant uploads must use business_image.");
-  }
-
-  if (input.ownerType === "menu_item" && input.usage !== "menu_item_image") {
-    throw new Error("Menu item uploads must use menu_item_image.");
-  }
-}
-
-function revalidateMenuRoutes() {
-  for (const path of MENU_REVALIDATION_PATHS) {
-    revalidatePath(path);
+  if (input.ownerType !== "tenant" || input.usage !== "business_image") {
+    throw new Error("Only tenant business images can be uploaded.");
   }
 }
 
@@ -92,27 +75,12 @@ async function resolveOwnerId(
     return tenantId;
   }
 
-  if (!input.ownerId) {
-    throw new Error("Menu item uploads require an ownerId.");
-  }
-
-  const [menuItem] = await db
-    .select({ id: menuItems.id })
-    .from(menuItems)
-    .where(and(eq(menuItems.tenantId, tenantId), eq(menuItems.id, input.ownerId)))
-    .limit(1);
-
-  if (!menuItem) {
-    throw new Error("Menu item was not found for this tenant.");
-  }
-
-  return menuItem.id;
+  return tenantId;
 }
 
 async function getCurrentImageUrl(
   ownerType: PrepareMediaUploadInput["ownerType"],
   tenantId: string,
-  ownerId: string,
 ) {
   if (ownerType === "tenant") {
     const [tenant] = await db
@@ -127,18 +95,7 @@ async function getCurrentImageUrl(
 
     return tenant.imageUrl;
   }
-
-  const [menuItem] = await db
-    .select({ imageUrl: menuItems.imageUrl })
-    .from(menuItems)
-    .where(and(eq(menuItems.tenantId, tenantId), eq(menuItems.id, ownerId)))
-    .limit(1);
-
-  if (!menuItem) {
-    throw new Error("Menu item was not found for this tenant.");
-  }
-
-  return menuItem.imageUrl;
+  return null;
 }
 
 type CleanupPreviousAssetInput = Pick<PrepareMediaUploadInput, "ownerType" | "usage"> & {
@@ -208,7 +165,7 @@ export async function completeMediaUpload(input: CompleteMediaUploadInput) {
   const { tenantId } = await getAuthenticatedTenant();
   const ownerId = await resolveOwnerId(input, tenantId);
   assertOwnerObjectPath(input.objectPath, input, tenantId, ownerId);
-  const previousImageUrl = await getCurrentImageUrl(input.ownerType, tenantId, ownerId);
+  const previousImageUrl = await getCurrentImageUrl(input.ownerType, tenantId);
 
   const supabase = await createClient();
   const {
@@ -231,19 +188,11 @@ export async function completeMediaUpload(input: CompleteMediaUploadInput) {
     })
     .returning();
 
-  if (input.ownerType === "tenant") {
-    await db
-      .update(tenants)
-      .set({ businessImageUrl: publicUrl })
-      .where(eq(tenants.id, tenantId));
-    revalidatePath("/organisation");
-  } else {
-    await db
-      .update(menuItems)
-      .set({ imageUrl: publicUrl })
-      .where(and(eq(menuItems.tenantId, tenantId), eq(menuItems.id, ownerId)));
-    revalidateMenuRoutes();
-  }
+  await db
+    .update(tenants)
+    .set({ businessImageUrl: publicUrl })
+    .where(eq(tenants.id, tenantId));
+  revalidatePath("/organisation");
 
   if (input.cleanupPrevious !== false) {
     await cleanupPreviousAsset({
@@ -263,21 +212,13 @@ export async function removeMediaImage(input: RemoveMediaImageInput) {
 
   const { tenantId } = await getAuthenticatedTenant();
   const ownerId = await resolveOwnerId(input, tenantId);
-  const currentImageUrl = await getCurrentImageUrl(input.ownerType, tenantId, ownerId);
+  const currentImageUrl = await getCurrentImageUrl(input.ownerType, tenantId);
 
-  if (input.ownerType === "tenant") {
-    await db
-      .update(tenants)
-      .set({ businessImageUrl: null })
-      .where(eq(tenants.id, tenantId));
-    revalidatePath("/organisation");
-  } else {
-    await db
-      .update(menuItems)
-      .set({ imageUrl: null })
-      .where(and(eq(menuItems.tenantId, tenantId), eq(menuItems.id, ownerId)));
-    revalidateMenuRoutes();
-  }
+  await db
+    .update(tenants)
+    .set({ businessImageUrl: null })
+    .where(eq(tenants.id, tenantId));
+  revalidatePath("/organisation");
 
   await queueMediaAssetDeletionByPublicUrl({
     tenantId,

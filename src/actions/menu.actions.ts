@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
@@ -8,14 +8,12 @@ import { getCurrentTenantId, getCurrentUser } from "@/lib/auth/session";
 import { parseActionInput, withActionErrors } from "@/lib/actions/errors";
 import {
   db,
-  mediaAssets,
   menuCategories,
   menuItemCustomFields,
   menuItemCustomFieldValues,
   menuItemVariants,
   menuItems,
 } from "@/lib/db";
-import { mediaDeleteAfter } from "@/lib/media/cleanup";
 import { ensureTenantForUser } from "@/lib/tenants/ensure-tenant";
 
 const menuPaths = [
@@ -136,34 +134,6 @@ async function assertTenantCategory(tenantId: string, categoryId: string) {
   if (!category) {
     throw new Error("Category was not found for this tenant.");
   }
-}
-
-async function queueMenuItemImagesForDeletion(
-  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
-  tenantId: string,
-  itemIds: string[],
-) {
-  if (itemIds.length === 0) {
-    return;
-  }
-
-  await tx
-    .update(mediaAssets)
-    .set({
-      status: "pending_delete",
-      deleteAfter: mediaDeleteAfter(),
-      deletedAt: null,
-      deleteError: null,
-    })
-    .where(
-      and(
-        eq(mediaAssets.tenantId, tenantId),
-        eq(mediaAssets.ownerType, "menu_item"),
-        inArray(mediaAssets.ownerId, itemIds),
-        eq(mediaAssets.usage, "menu_item_image"),
-        isNull(mediaAssets.deletedAt),
-      ),
-    );
 }
 
 async function getTenantCustomFields(tenantId: string) {
@@ -302,17 +272,6 @@ export const deleteCategory = withActionErrors(async function deleteCategory(id:
   const categoryId = parseActionInput(idSchema, id);
 
   const category = await db.transaction(async (tx) => {
-    const itemRows = await tx
-      .select({ id: menuItems.id })
-      .from(menuItems)
-      .where(and(eq(menuItems.tenantId, tenantId), eq(menuItems.categoryId, categoryId)));
-
-    await queueMenuItemImagesForDeletion(
-      tx,
-      tenantId,
-      itemRows.map((item) => item.id),
-    );
-
     const [deletedCategory] = await tx
       .delete(menuCategories)
       .where(and(eq(menuCategories.tenantId, tenantId), eq(menuCategories.id, categoryId)))
@@ -587,8 +546,6 @@ export const deleteMenuItem = withActionErrors(async function deleteMenuItem(id:
   const itemId = parseActionInput(idSchema, id);
 
   const item = await db.transaction(async (tx) => {
-    await queueMenuItemImagesForDeletion(tx, tenantId, [itemId]);
-
     const [deletedItem] = await tx
       .delete(menuItems)
       .where(and(eq(menuItems.tenantId, tenantId), eq(menuItems.id, itemId)))

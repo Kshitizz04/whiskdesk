@@ -1,6 +1,7 @@
 import {
   Building2,
   CalendarDays,
+  Clock3,
   ListTree,
   PanelsTopLeft,
   Settings2,
@@ -40,6 +41,12 @@ export const organisationSubscriptionPlansNavItem: OrganisationNavItem = {
   Icon: CalendarDays,
 };
 
+export const organisationSlotsNavItem: OrganisationNavItem = {
+  href: "/organisation/slots",
+  label: "Fulfillment slots",
+  Icon: Clock3,
+};
+
 export const organisationMenuNavGroup: OrganisationNavGroup = {
   label: "Menu",
   Icon: PanelsTopLeft,
@@ -53,6 +60,7 @@ export const organisationMenuNavGroup: OrganisationNavGroup = {
 export const organisationNavItems = [
   organisationProfileNavItem,
   organisationSettingsNavItem,
+  organisationSlotsNavItem,
   organisationSubscriptionPlansNavItem,
   ...organisationMenuNavGroup.items,
 ];

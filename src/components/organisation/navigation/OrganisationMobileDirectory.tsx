@@ -5,6 +5,7 @@ import {
   organisationMenuNavGroup,
   organisationProfileNavItem,
   organisationSettingsNavItem,
+  organisationSlotsNavItem,
   organisationSubscriptionPlansNavItem,
 } from "@/lib/navigation/organisation-nav";
 import { useTenantStore } from "@/store/tenant.store";
@@ -40,6 +41,12 @@ export function OrganisationMobileDirectory() {
             href: organisationSettingsNavItem.href,
             Icon: organisationSettingsNavItem.Icon,
             label: organisationSettingsNavItem.label,
+          },
+          {
+            description: "Create the time windows used for delivery, pickup, and prep",
+            href: organisationSlotsNavItem.href,
+            Icon: organisationSlotsNavItem.Icon,
+            label: organisationSlotsNavItem.label,
           },
           ...(enableSubscriptionPlans
             ? [

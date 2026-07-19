@@ -19,6 +19,7 @@ import {
   organisationMenuNavGroup,
   organisationProfileNavItem,
   organisationSettingsNavItem,
+  organisationSlotsNavItem,
   organisationSubscriptionPlansNavItem,
 } from "@/lib/navigation/organisation-nav";
 import { cn } from "@/lib/utils";
@@ -52,12 +53,14 @@ export function OrganisationSidebar() {
   const profileActive = isActivePath(pathname, organisationProfileNavItem.href);
   const settingsActive = isActivePath(pathname, organisationSettingsNavItem.href);
   const subscriptionPlansActive = isActivePath(pathname, organisationSubscriptionPlansNavItem.href);
+  const slotsActive = isActivePath(pathname, organisationSlotsNavItem.href);
   const menuActive = organisationMenuNavGroup.items.some((item) => isActivePath(pathname, item.href));
   const [menuOpen, setMenuOpen] = useState(menuActive);
   const MenuIcon = organisationMenuNavGroup.Icon;
   const ProfileIcon = organisationProfileNavItem.Icon;
   const SettingsIcon = organisationSettingsNavItem.Icon;
   const SubscriptionPlansIcon = organisationSubscriptionPlansNavItem.Icon;
+  const SlotsIcon = organisationSlotsNavItem.Icon;
 
   return (
     <Sidebar className="sticky top-32 self-start">
@@ -79,6 +82,12 @@ export function OrganisationSidebar() {
               <Link className={menuLinkClasses(settingsActive)} href={organisationSettingsNavItem.href}>
                 <SettingsIcon aria-hidden="true" className="size-4" />
                 <span>{organisationSettingsNavItem.label}</span>
+              </Link>
+            </SidebarMenuItem>
+            <SidebarMenuItem>
+              <Link className={menuLinkClasses(slotsActive)} href={organisationSlotsNavItem.href}>
+                <SlotsIcon aria-hidden="true" className="size-4" />
+                <span>{organisationSlotsNavItem.label}</span>
               </Link>
             </SidebarMenuItem>
             {enableSubscriptionPlans ? (

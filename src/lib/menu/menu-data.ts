@@ -53,7 +53,6 @@ export type MenuItemDto = {
   basePrice: string;
   pricingUnit: string;
   prepTimeMinutes: number | null;
-  imageUrl: string | null;
   sortOrder: number;
   isActive: boolean;
   variants: MenuItemVariantDto[];
@@ -127,7 +126,6 @@ export async function getMenuManagementData(): Promise<MenuManagementData> {
         basePrice: menuItemVariants.price,
         pricingUnit: menuItemVariants.pricingUnit,
         prepTimeMinutes: menuItems.prepTimeMinutes,
-        imageUrl: menuItems.imageUrl,
         sortOrder: menuItems.sortOrder,
         isActive: menuItems.isActive,
       })
@@ -239,7 +237,6 @@ export async function getMenuManagementData(): Promise<MenuManagementData> {
         basePrice: defaultVariant?.price ?? item.basePrice ?? "0.00",
         pricingUnit: defaultVariant?.pricingUnit ?? item.pricingUnit ?? "piece",
         prepTimeMinutes: item.prepTimeMinutes,
-        imageUrl: item.imageUrl,
         sortOrder: item.sortOrder,
         isActive: item.isActive,
         variants,

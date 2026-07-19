@@ -2,8 +2,8 @@ import { integer, pgEnum, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-
 import { tenants } from "./tenants";
 
 export const mediaTypeEnum = pgEnum("media_type", ["image"]);
-export const mediaOwnerTypeEnum = pgEnum("media_owner_type", ["tenant", "menu_item"]);
-export const mediaUsageEnum = pgEnum("media_usage", ["business_image", "menu_item_image"]);
+export const mediaOwnerTypeEnum = pgEnum("media_owner_type", ["tenant"]);
+export const mediaUsageEnum = pgEnum("media_usage", ["business_image"]);
 export const mediaAssetStatusEnum = pgEnum("media_asset_status", [
   "active",
   "pending_delete",

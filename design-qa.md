@@ -70,6 +70,28 @@ final result: blocked
 
 ---
 
+# Payments list design QA
+
+Source visual truth: User-supplied desktop and mobile Payments-list reference image in this conversation.
+
+Implementation target: `src/components/payments/PaymentsWorkspace.tsx` and `src/components/payments/PaymentsTable.tsx`.
+
+## Implemented interactions
+
+- Header actions for Excel export, columns, and adding a payment.
+- Instant filter updates with Clear all and date-range completion gating.
+- Toggleable All, Successful, Pending, and Refunded table chips.
+- Payment rows/cards open their detail; density and pagination stay within the table card.
+- Tenant-scoped collection and pending-value metrics, plus payment allocation context.
+
+## Findings
+
+- [P1] Browser-rendered visual comparison is blocked because the configured in-app browser has no available surface.
+
+final result: blocked
+
+---
+
 # Subscriptions list design QA
 
 Source visual truth: User-supplied desktop and mobile Subscriptions-list reference image in this conversation.

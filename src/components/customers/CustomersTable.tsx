@@ -75,9 +75,9 @@ export const customerColumns: {
   { key: "lastOrder", label: "Last order", className: "min-w-28" },
 ];
 const density = [
-  { label: "Density: 10 / page", value: "10" },
-  { label: "Density: 25 / page", value: "25" },
-  { label: "Density: 50 / page", value: "50" },
+  { label: "10 / page", value: "10" },
+  { label: "25 / page", value: "25" },
+  { label: "50 / page", value: "50" },
 ];
 function paymentVariant(
   status: CustomerListRow["billingStatus"],

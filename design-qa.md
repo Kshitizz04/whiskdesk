@@ -48,6 +48,28 @@ final result: blocked
 
 ---
 
+# Customers list design QA
+
+Source visual truth: User-supplied desktop and mobile Customers-list reference image in this conversation.
+
+Implementation target: `src/components/customers/CustomersWorkspace.tsx` and `src/components/customers/CustomersTable.tsx`.
+
+## Implemented interactions
+
+- Full-width page header actions: native Excel export, columns, and Add customer.
+- Auto-applying filters with Clear all and date-range completion before navigation.
+- Toggleable All, New, VIP, and Owes payment quick filters.
+- Row and card navigation, density control, and pagination within the table card.
+- Tenant-scoped new-customer and unpaid-customer metrics.
+
+## Findings
+
+- [P1] Browser-rendered visual comparison is blocked because the configured in-app browser has no available surface.
+
+final result: blocked
+
+---
+
 # Subscriptions list design QA
 
 Source visual truth: User-supplied desktop and mobile Subscriptions-list reference image in this conversation.

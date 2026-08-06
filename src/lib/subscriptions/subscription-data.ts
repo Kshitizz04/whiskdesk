@@ -16,6 +16,7 @@ import {
   subscriptionPlanVariants,
   subscriptionPlans,
   subscriptionCharges,
+  subscriptionServiceLogs,
   subscriptionServiceItems,
   subscriptions,
   subscriptionServices,
@@ -35,6 +36,7 @@ import type {
 import { subscriptionStatusOptions } from "@/lib/subscriptions/subscription-options";
 
 export type SubscriptionListFilters = {
+  billingDue: boolean;
   createdFrom: string;
   createdTo: string;
   page: number;
@@ -62,8 +64,16 @@ export type SubscriptionListRow = {
   serviceCount: number;
   serviceSummary: string | null;
   sourceSummary: string | null;
+  billingStatus: "unpaid" | "partial" | "paid" | "cancelled" | null;
+  nextServiceDate: string | null;
+  nextServiceSlot: string | null;
   createdAt: Date;
   notes: string | null;
+};
+
+export type SubscriptionListMetrics = {
+  activeSubscriptions: number;
+  billingDue: string;
 };
 
 export type SubscriptionCustomerOption = {
@@ -163,6 +173,7 @@ export type SubscriptionManagementData =
   | {
       status: "authenticated";
       filters: SubscriptionListFilters;
+      metrics: SubscriptionListMetrics;
       pageCount: number;
       subscriptions: SubscriptionListRow[];
       total: number;
@@ -170,6 +181,7 @@ export type SubscriptionManagementData =
   | {
       status: "feature_disabled" | "missing_tenant" | "unauthenticated";
       filters: SubscriptionListFilters;
+      metrics: SubscriptionListMetrics;
       pageCount: 0;
       subscriptions: [];
       total: 0;
@@ -281,6 +293,7 @@ export type SubscriptionDetail =
   | null;
 
 const defaultFilters: SubscriptionListFilters = {
+  billingDue: false,
   createdFrom: "",
   createdTo: "",
   page: 1,
@@ -290,6 +303,8 @@ const defaultFilters: SubscriptionListFilters = {
   startTo: "",
   status: "all",
 };
+
+const emptyMetrics: SubscriptionListMetrics = { activeSubscriptions: 0, billingDue: "0" };
 
 function firstParam(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] : value;
@@ -331,6 +346,7 @@ export function parseSubscriptionFilters(
   searchParams: Record<string, string | string[] | undefined>,
 ): SubscriptionListFilters {
   return {
+    billingDue: firstParam(searchParams.billingDue) === "true",
     createdFrom: firstParam(searchParams.createdFrom)?.trim() ?? "",
     createdTo: firstParam(searchParams.createdTo)?.trim() ?? "",
     page: parsePositiveInt(searchParams.page, defaultFilters.page),
@@ -382,7 +398,7 @@ export async function getSubscriptionManagementData(
   const auth = await getAuthenticatedTenant();
 
   if (auth.status !== "authenticated") {
-    return { status: auth.status, filters, pageCount: 0, subscriptions: [], total: 0 };
+    return { status: auth.status, filters, metrics: emptyMetrics, pageCount: 0, subscriptions: [], total: 0 };
   }
 
   const tenantId = auth.tenantId;
@@ -392,6 +408,18 @@ export async function getSubscriptionManagementData(
 
   if (filters.status !== "all") {
     conditions.push(eq(subscriptions.status, filters.status));
+  }
+
+  if (filters.billingDue) {
+    conditions.push(
+      inArray(
+        subscriptions.id,
+        db
+          .select({ subscriptionId: subscriptionCharges.subscriptionId })
+          .from(subscriptionCharges)
+          .where(and(eq(subscriptionCharges.tenantId, tenantId), or(eq(subscriptionCharges.status, "unpaid"), eq(subscriptionCharges.status, "partial")))),
+      ),
+    );
   }
 
   if (filters.startFrom) {
@@ -425,11 +453,21 @@ export async function getSubscriptionManagementData(
   }
 
   const whereClause = and(...conditions);
-  const countRows = await db
-    .select({ total: count() })
-    .from(subscriptions)
-    .innerJoin(customers, eq(subscriptions.customerId, customers.id))
-    .where(whereClause);
+  const [countRows, metricSubscriptions, billingRows] = await Promise.all([
+    db
+      .select({ total: count() })
+      .from(subscriptions)
+      .innerJoin(customers, eq(subscriptions.customerId, customers.id))
+      .where(whereClause),
+    db
+      .select({ status: subscriptions.status })
+      .from(subscriptions)
+      .where(eq(subscriptions.tenantId, tenantId)),
+    db
+      .select({ amount: subscriptionCharges.amount, status: subscriptionCharges.status })
+      .from(subscriptionCharges)
+      .where(eq(subscriptionCharges.tenantId, tenantId)),
+  ]);
   const totalRows = Number(countRows[0]?.total ?? 0);
   const pageCount = Math.max(1, Math.ceil(totalRows / filters.pageSize));
   const page = Math.min(filters.page, pageCount);
@@ -478,7 +516,26 @@ export async function getSubscriptionManagementData(
             ),
           )
           .orderBy(asc(subscriptionServices.sortOrder), asc(subscriptionServices.serviceName));
+  const chargeRows =
+    rows.length === 0
+      ? []
+      : await db
+          .select({ subscriptionId: subscriptionCharges.subscriptionId, status: subscriptionCharges.status })
+          .from(subscriptionCharges)
+          .where(and(eq(subscriptionCharges.tenantId, tenantId), inArray(subscriptionCharges.subscriptionId, rows.map((row) => row.id))))
+          .orderBy(desc(subscriptionCharges.createdAt));
+  const today = new Date().toISOString().slice(0, 10);
+  const nextServiceRows =
+    rows.length === 0
+      ? []
+      : await db
+          .select({ serviceDate: subscriptionServiceLogs.serviceDate, slotName: subscriptionServiceLogs.slotName, subscriptionId: subscriptionServiceLogs.subscriptionId })
+          .from(subscriptionServiceLogs)
+          .where(and(eq(subscriptionServiceLogs.tenantId, tenantId), inArray(subscriptionServiceLogs.subscriptionId, rows.map((row) => row.id)), eq(subscriptionServiceLogs.status, "scheduled"), gte(subscriptionServiceLogs.serviceDate, today)))
+          .orderBy(asc(subscriptionServiceLogs.serviceDate), asc(subscriptionServiceLogs.slotName));
   const servicesBySubscriptionId = new Map<string, typeof serviceRows>();
+  const billingStatusBySubscriptionId = new Map<string, "unpaid" | "partial" | "paid" | "cancelled">();
+  const nextServiceBySubscriptionId = new Map<string, { serviceDate: string; slotName: string | null }>();
 
   for (const service of serviceRows) {
     const services = servicesBySubscriptionId.get(service.subscriptionId) ?? [];
@@ -486,9 +543,28 @@ export async function getSubscriptionManagementData(
     servicesBySubscriptionId.set(service.subscriptionId, services);
   }
 
+  for (const charge of chargeRows) {
+    if (!billingStatusBySubscriptionId.has(charge.subscriptionId)) billingStatusBySubscriptionId.set(charge.subscriptionId, charge.status);
+  }
+
+  for (const service of nextServiceRows) {
+    if (!nextServiceBySubscriptionId.has(service.subscriptionId)) nextServiceBySubscriptionId.set(service.subscriptionId, service);
+  }
+
+  const metrics = {
+    activeSubscriptions: metricSubscriptions.filter((subscription) => subscription.status === "active").length,
+    billingDue: String(
+      billingRows.reduce(
+        (totalDue, charge) => totalDue + (charge.status === "unpaid" || charge.status === "partial" ? Number(charge.amount) : 0),
+        0,
+      ),
+    ),
+  };
+
   return {
     status: "authenticated",
     filters: { ...filters, page },
+    metrics,
     pageCount,
     subscriptions: rows.map((row) => {
       const services = servicesBySubscriptionId.get(row.id) ?? [];
@@ -502,10 +578,107 @@ export async function getSubscriptionManagementData(
             ? null
             : services.map((service) => [service.serviceName, service.slotName].filter(Boolean).join(" - ")).join(", "),
         sourceSummary: sourceTypes.length === 0 ? null : sourceTypes.join(", "),
+        billingStatus: billingStatusBySubscriptionId.get(row.id) ?? null,
+        nextServiceDate: nextServiceBySubscriptionId.get(row.id)?.serviceDate ?? null,
+        nextServiceSlot: nextServiceBySubscriptionId.get(row.id)?.slotName ?? null,
       };
     }),
     total: totalRows,
   };
+}
+
+export type SubscriptionExportRow = {
+  billingCycle: SubscriptionBillingCycle;
+  createdAt: Date;
+  customerName: string;
+  customerPhone: string;
+  endDate: string;
+  serviceSummary: string | null;
+  startDate: string;
+  status: SubscriptionStatus;
+  subscriptionNumber: string;
+  totalAmount: string;
+};
+
+export async function getSubscriptionExportData(
+  searchParams: Record<string, string | string[] | undefined>,
+): Promise<SubscriptionExportRow[]> {
+  const filters = parseSubscriptionFilters(searchParams);
+
+  if (!filters.createdFrom || !filters.createdTo) {
+    throw new Error("Choose both a start and end date before exporting subscriptions.");
+  }
+
+  const auth = await getAuthenticatedTenant();
+
+  if (auth.status !== "authenticated") {
+    throw new Error("You do not have access to export subscriptions.");
+  }
+
+  const createdFrom = parseDateStart(filters.createdFrom);
+  const createdTo = parseDateEnd(filters.createdTo);
+
+  if (!createdFrom || !createdTo || createdFrom > createdTo) {
+    throw new Error("Choose a valid date range before exporting subscriptions.");
+  }
+
+  const conditions = [eq(subscriptions.tenantId, auth.tenantId), eq(customers.tenantId, auth.tenantId), gte(subscriptions.createdAt, createdFrom), lte(subscriptions.createdAt, createdTo)];
+  if (filters.status !== "all") conditions.push(eq(subscriptions.status, filters.status));
+  if (filters.billingDue) {
+    conditions.push(
+      inArray(
+        subscriptions.id,
+        db
+          .select({ subscriptionId: subscriptionCharges.subscriptionId })
+          .from(subscriptionCharges)
+          .where(and(eq(subscriptionCharges.tenantId, auth.tenantId), or(eq(subscriptionCharges.status, "unpaid"), eq(subscriptionCharges.status, "partial")))),
+      ),
+    );
+  }
+  if (filters.startFrom) conditions.push(gte(subscriptions.startDate, filters.startFrom));
+  if (filters.startTo) conditions.push(lte(subscriptions.startDate, filters.startTo));
+  if (filters.q) {
+    const pattern = `%${filters.q}%`;
+    const searchCondition = or(
+      ilike(subscriptions.subscriptionNumber, pattern),
+      ilike(customers.name, pattern),
+      ilike(customers.phone, pattern),
+      ilike(customers.phoneNormalized, pattern),
+    );
+    if (searchCondition) conditions.push(searchCondition);
+  }
+
+  const rows = await db
+    .select({
+      billingCycle: subscriptions.billingCycle,
+      createdAt: subscriptions.createdAt,
+      customerName: customers.name,
+      customerPhone: customers.phone,
+      endDate: subscriptions.endDate,
+      id: subscriptions.id,
+      startDate: subscriptions.startDate,
+      status: subscriptions.status,
+      subscriptionNumber: subscriptions.subscriptionNumber,
+      totalAmount: subscriptions.totalAmount,
+    })
+    .from(subscriptions)
+    .innerJoin(customers, eq(subscriptions.customerId, customers.id))
+    .where(and(...conditions))
+    .orderBy(desc(subscriptions.createdAt));
+  const services = rows.length === 0 ? [] : await db
+    .select({ serviceName: subscriptionServices.serviceName, slotName: subscriptionServices.slotName, subscriptionId: subscriptionServices.subscriptionId })
+    .from(subscriptionServices)
+    .where(and(eq(subscriptionServices.tenantId, auth.tenantId), inArray(subscriptionServices.subscriptionId, rows.map((row) => row.id))))
+    .orderBy(asc(subscriptionServices.sortOrder), asc(subscriptionServices.serviceName));
+  const servicesBySubscription = new Map<string, string[]>();
+
+  for (const service of services) {
+    const summaries = servicesBySubscription.get(service.subscriptionId) ?? [];
+    summaries.push([service.serviceName, service.slotName].filter(Boolean).join(" · "));
+    servicesBySubscription.set(service.subscriptionId, summaries);
+  }
+
+  return rows.map(({ id, ...subscription }) => ({ ...subscription, serviceSummary: servicesBySubscription.get(id)?.join(", ") ?? null }));
 }
 
 export async function getSubscriptionCreationData(): Promise<SubscriptionCreationData> {

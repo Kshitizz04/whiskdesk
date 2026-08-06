@@ -45,3 +45,30 @@ Viewport and state: desktop and mobile list views, default Orders state.
 - [ ] Capture and visually compare browser-rendered desktop and mobile states.
 
 final result: blocked
+
+---
+
+# Subscriptions list design QA
+
+Source visual truth: User-supplied desktop and mobile Subscriptions-list reference image in this conversation.
+
+Implementation target: `src/components/subscriptions/SubscriptionsWorkspace.tsx` and `src/components/subscriptions/SubscriptionsTable.tsx`.
+
+## Evidence
+
+- Source capture: available in the conversation.
+- Implementation capture: unavailable. No in-app browser surface is available for a browser-rendered comparison or console check.
+
+## Implemented interactions
+
+- Full-width page header actions: native Excel export, columns, and Add subscription.
+- Instant filters with Clear all and range completion before navigation.
+- Toggleable All, Active, Paused, and Billing due quick filters.
+- Row/card navigation, density control, and pagination within the table card.
+- Tenant-scoped active-subscription and billing-due metrics.
+
+## Findings
+
+- [P1] Browser-rendered visual comparison is blocked because the configured in-app browser has no available surface.
+
+final result: blocked

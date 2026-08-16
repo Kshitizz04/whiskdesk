@@ -43,7 +43,7 @@ export async function proxy(request: NextRequest) {
   const isPublic = isRoot || PUBLIC_PATHS.some((path) => request.nextUrl.pathname.startsWith(path));
   const isAuthPath = request.nextUrl.pathname === "/login" || request.nextUrl.pathname === "/signup";
 
-  if (user && isAuthPath) {
+  if (user && (isRoot || isAuthPath)) {
     const url = request.nextUrl.clone();
     url.pathname = "/dashboard";
     return NextResponse.redirect(url);

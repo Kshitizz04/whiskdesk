@@ -48,6 +48,33 @@ final result: blocked
 
 ---
 
+# Landing page design QA
+
+Source visual truth: User-supplied WhiskDesk landing page reference in this conversation.
+
+Implementation target: `src/app/page.tsx` and `src/proxy.ts`.
+
+## Implemented
+
+- Product-proof landing page with a Prep Board hero, mobile companion preview, searchable-order proof, and workflow cards for WhatsApp, phone orders, subscriptions, and payments.
+- Responsive layout that retains legible proof surfaces from mobile through desktop.
+- Root-route auth handling: authenticated users entering `/` are redirected to `/dashboard`; unauthenticated users see the landing page.
+- Navigation and conversion links target their relevant page or in-page content.
+
+## Verification
+
+- `npm run lint` passed with the existing unused `ReactQueryDevtools` warning only.
+- `npm run build` passed, including TypeScript and the production Next.js build.
+- Browser-rendered visual capture is unavailable: no in-app browser control surface is configured in this workspace, so a screenshot comparison and console check could not be completed.
+
+## Findings
+
+- [P1] Visual comparison is blocked until an in-app browser surface is available.
+
+final result: blocked
+
+---
+
 # Customers list design QA
 
 Source visual truth: User-supplied desktop and mobile Customers-list reference image in this conversation.

@@ -1,25 +1,27 @@
-import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
   ArrowRight,
+  Bell,
   CalendarDays,
   CheckCircle2,
   CircleDollarSign,
   ClipboardList,
   Download,
+  Filter,
   LockKeyhole,
-  Menu,
   MessageCircle,
   Phone,
+  RefreshCcw,
   Search,
-  ShoppingBag,
+  Settings,
+  Settings2,
   SlidersHorizontal,
   Smartphone,
-  UsersRound,
+  Utensils,
 } from "lucide-react";
 
-import logoMark from "@/assets/logo-art-zoomed.png";
+import { MarketingBrand, MarketingNavbar } from "@/components/marketing/MarketingNavbar";
 import { getCurrentUser } from "@/lib/auth/session";
 
 type PrepItem = [name: string, item: string, time: string, status: string];
@@ -286,27 +288,95 @@ function OrdersPreview() {
   );
 }
 
-function Brand() {
+const productColumns = [
+  { label: "Confirmed", hint: "Upcoming and unscheduled", count: 4, cards: [["Asha Rao", "2 sourdough loaves", "9:00 AM"], ["Neha Mehta", "12 chocolate cupcakes", "10:00 AM"]] },
+  { label: "In prep", hint: "Being prepared", count: 2, cards: [["Sanjay Verma", "3 tiffin meals", "7:30 AM"], ["Meera Iyer", "10 paneer puffs", "8:45 AM"]] },
+  { label: "Ready", hint: "Ready for handoff", count: 3, cards: [["Rohit Singh", "2 tiffin meals", "7:15 AM"], ["Priya Desai", "Sourdough loaf", "8:00 AM"]] },
+  { label: "Out", hint: "On the way", count: 1, cards: [["Farah Khan", "8 brownies", "9:15 AM"]] },
+  { label: "Done", hint: "Completed today", count: 8, cards: [["Anil Kumar", "6 cupcakes", "7:00 AM"]] },
+];
+
+function ProductPreview() {
   return (
-    <Link
-      className="group flex items-center gap-2.5"
-      href="/"
-      aria-label="WhiskDesk home"
-    >
-      <span className="flex size-10 items-center justify-center overflow-hidden rounded-lg border border-[#d5e9e9] bg-white shadow-sm">
-        <Image
-          alt=""
-          aria-hidden="true"
-          className="size-12 max-w-none object-cover transition group-hover:scale-105"
-          height={48}
-          src={logoMark}
-          width={48}
-        />
-      </span>
-      <span className="text-xl font-black tracking-[-0.065em] text-[#123257]">
-        Whisk<span className="text-teal-600">Desk</span>
-      </span>
-    </Link>
+    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-[#f7fbfb] shadow-[0_30px_70px_rgba(16,38,58,0.18)]">
+      <div className="flex min-h-14 items-center justify-between border-b border-slate-200 bg-white px-4 shadow-sm">
+        <div className="flex items-center text-sm font-black tracking-[-0.05em] text-[#123257]">
+          Whisk<span className="text-teal-600">Desk</span>
+        </div>
+        <div className="flex items-center gap-1 rounded-full bg-slate-50 p-1 text-[9px] font-bold text-slate-500">
+          {["Prep Board", "Orders", "Customers", "Payments"].map((item, index) => (
+            <span className={`rounded-full px-2.5 py-1.5 ${index === 0 ? "bg-[#e5f5f4] text-[#123257]" : ""}`} key={item}>{item}</span>
+          ))}
+        </div>
+        <div className="flex items-center gap-1.5 text-slate-500">
+          <span className="grid size-8 place-items-center rounded-lg bg-slate-50"><Bell className="size-3.5" /></span>
+          <span className="grid size-8 place-items-center rounded-lg bg-slate-50"><Settings className="size-3.5" /></span>
+          <span className="grid size-8 place-items-center rounded-full bg-[#123f69] text-[9px] font-black text-white">AK</span>
+        </div>
+      </div>
+
+      <div className="p-4">
+        <div className="flex items-start justify-between">
+          <div>
+            <p className="text-[9px] font-bold text-slate-500">Prep Board</p>
+            <p className="mt-0.5 text-lg font-black tracking-[-0.03em] text-[#123257]">Kitchen queue</p>
+          </div>
+          <span className="rounded-lg bg-[#123f69] px-3 py-2 text-[9px] font-bold text-white">New order</span>
+        </div>
+
+        <div className="mt-3 rounded-lg border border-slate-200 bg-white p-3 shadow-sm">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2"><p className="text-xs font-extrabold text-[#123257]">Prep Board</p><span className="rounded-full border border-slate-200 px-2 py-0.5 text-[8px] font-bold text-slate-500">Today, 16 May</span></div>
+              <p className="mt-1 text-[8px] font-semibold text-slate-500">12 tickets visible · refreshed just now</p>
+            </div>
+            <div className="flex gap-1.5 text-[8px] font-bold text-slate-600">
+              <span className="flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1.5"><CalendarDays className="size-3" /> 16 May</span>
+              <span className="flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1.5"><Filter className="size-3" /> Filters</span>
+              <span className="flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1.5"><Settings2 className="size-3" /> Board</span>
+              <span className="grid place-items-center rounded-md border border-slate-200 px-2"><RefreshCcw className="size-3" /></span>
+            </div>
+          </div>
+          <div className="mt-2 grid grid-cols-6 gap-1.5">
+            {["All fulfillment", "All slots", "All payments", "All sources", "Any notes", "Orders + plans"].map((filter) => (
+              <span className="truncate rounded-md border border-slate-200 px-2 py-1.5 text-[7px] font-semibold text-slate-500" key={filter}>{filter}</span>
+            ))}
+          </div>
+        </div>
+
+        <div className="mt-2 rounded-lg border border-teal-200 bg-teal-50/70 p-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2"><span className="grid size-7 place-items-center rounded-md bg-white text-teal-700"><Utensils className="size-3.5" /></span><div><p className="text-[9px] font-extrabold text-[#123257]">Current prep window</p><p className="text-[7px] font-semibold text-slate-500">Next 60 minutes</p></div></div>
+            <span className="rounded-full border border-teal-200 bg-white px-2 py-1 text-[7px] font-bold text-teal-700">6 tickets</span>
+          </div>
+          <div className="mt-2 grid grid-cols-4 gap-1.5">
+            {[["12", "Active tickets"], ["1", "Late"], ["4", "Delivery"], ["₹1,250", "Unpaid"]].map(([value, label]) => (
+              <div className="rounded-md border border-slate-200 bg-white p-2" key={label}><p className="text-xs font-black text-[#123257]">{value}</p><p className="mt-0.5 text-[7px] font-semibold text-slate-500">{label}</p></div>
+            ))}
+          </div>
+        </div>
+
+        <div className="mt-2 grid grid-cols-5 gap-2">
+          {productColumns.map((column) => (
+            <div className="min-w-0 rounded-lg border border-slate-200 bg-white/70 p-2" key={column.label}>
+              <div className="flex items-start justify-between gap-1 border-b border-slate-100 pb-2">
+                <div className="min-w-0"><p className="text-[9px] font-extrabold text-[#123257]">{column.label}</p><p className="mt-0.5 truncate text-[6px] font-semibold text-slate-400">{column.hint}</p></div>
+                <span className="rounded bg-slate-100 px-1.5 text-[7px] font-bold text-slate-600">{column.count}</span>
+              </div>
+              <div className="mt-2 grid gap-1.5">
+                {column.cards.map(([name, item, time]) => (
+                  <div className="rounded-md border border-slate-200 bg-white p-2 shadow-sm" key={name}>
+                    <p className="truncate text-[8px] font-extrabold text-[#123257]">{name}</p>
+                    <p className="mt-1 truncate text-[7px] font-semibold text-slate-500">{item}</p>
+                    <div className="mt-2 flex items-center justify-between text-[6px] font-bold text-slate-400"><span>{time}</span><span className="rounded bg-teal-50 px-1 py-0.5 text-teal-700">{column.label}</span></div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -317,51 +387,25 @@ export default async function Home() {
   return (
     <main className="overflow-hidden bg-[#fbfdfd] text-[#123257]">
       <section className="relative isolate overflow-hidden bg-[radial-gradient(circle_at_70%_28%,rgba(205,242,239,0.52),transparent_31%),radial-gradient(circle_at_11%_9%,rgba(240,248,247,0.9),transparent_30%)]">
-        <div className="mx-auto max-w-7xl px-5 pb-20 pt-24 sm:px-8 lg:px-10">
-          <header className="fixed inset-x-5 top-3 z-50 flex items-center justify-between gap-5 rounded-xl border border-[#dcebed] bg-white/90 px-3 py-2 shadow-[0_8px_24px_rgba(16,38,58,0.08)] backdrop-blur sm:inset-x-8 lg:left-1/2 lg:w-[calc(100%-5rem)] lg:max-w-7xl lg:-translate-x-1/2">
-            <Brand />
-            <nav
-              className="hidden items-center gap-9 text-sm font-semibold text-slate-700 md:flex"
-              aria-label="Landing navigation"
-            >
-              <a
-                className="transition hover:text-teal-700"
-                href="#how-it-works"
-              >
-                How it works
-              </a>
-              <a className="transition hover:text-teal-700" href="#proof">
-                Features
-              </a>
-              <a className="transition hover:text-teal-700" href="#customers">
-                Customers
-              </a>
-            </nav>
-            <Link
-              className="rounded-md border border-[#bdd4dd] bg-white px-4 py-2 text-sm font-bold text-[#123257] shadow-sm transition hover:border-teal-600 hover:text-teal-700"
-              href="/login"
-            >
-              Sign in
-            </Link>
-          </header>
-          <div className="grid items-center gap-12 pb-7 pt-16 lg:grid-cols-[0.82fr_1.18fr] lg:pt-24">
+        <div className="mx-auto w-full max-w-7xl px-4 pb-24 pt-24 sm:px-6 md:px-8">
+          <MarketingNavbar />
+          <div className="grid items-center gap-14 pb-7 pt-16 lg:grid-cols-[0.9fr_1.1fr] lg:gap-16 lg:pt-28">
             <div className="max-w-xl">
               <p className="mb-4 text-sm font-extrabold uppercase tracking-[0.12em] text-teal-700">
-                Your kitchen&apos;s frontdesk
+                Built for independent food businesses
               </p>
               <h1 className="text-4xl font-black leading-[1.14] tracking-[-0.045em] text-[#123257] sm:text-5xl lg:text-[3.6rem]">
-                One desk for orders, prep, customers, and payments.
+                Run every kitchen order from one calm, clear desk.
               </h1>
               <p className="mt-5 max-w-md text-base font-medium leading-7 text-[#526c80] sm:text-lg">
-                Built for home food businesses that run on WhatsApp, calls,
-                repeat customers, and daily kitchen deadlines.
+                Turn WhatsApp messages and phone calls into an organised prep plan.Then keep customers and payments moving without the daily scramble.
               </p>
               <div className="mt-8 flex flex-wrap gap-3">
                 <Link
                   className="inline-flex min-h-12 items-center gap-2 rounded-md bg-[#123f69] px-5 text-sm font-extrabold text-white shadow-[0_8px_18px_rgba(18,63,105,0.2)] transition hover:bg-[#0d3152]"
                   href="/signup"
                 >
-                  Start free <ArrowRight className="size-4" />
+                  Set up my kitchen <ArrowRight className="size-4" />
                 </Link>
                 <Link
                   className="inline-flex min-h-12 items-center rounded-md border border-[#c8dbe2] bg-white px-5 text-sm font-extrabold text-[#123257] transition hover:border-teal-600"
@@ -370,7 +414,7 @@ export default async function Home() {
                   Sign in
                 </Link>
               </div>
-              <div className="mt-16 grid grid-cols-3 gap-4 text-center sm:max-w-md">
+              <div className="mt-14 grid grid-cols-3 gap-3 sm:max-w-lg sm:gap-5">
                 {[
                   [Smartphone, "Mobile-first PWA", "Works on any phone"],
                   [MessageCircle, "WhatsApp-ready", "Share updates in a tap"],
@@ -379,14 +423,14 @@ export default async function Home() {
                   const FeatureIcon = Icon as typeof Smartphone;
                   return (
                     <div
-                      className="border-r border-[#dcebed] last:border-0"
+                      className="border-r border-[#dcebed] pr-3 text-left last:border-0 sm:pr-5"
                       key={title as string}
                     >
-                      <FeatureIcon className="mx-auto size-5 text-teal-600" />
-                      <p className="mt-2 text-[10px] font-extrabold text-[#123257]">
+                      <FeatureIcon className="size-5 text-teal-600" />
+                      <p className="mt-2 text-[11px] font-extrabold text-[#123257] sm:text-xs">
                         {title as string}
                       </p>
-                      <p className="mt-1 text-[9px] font-semibold text-slate-500">
+                      <p className="mt-1 hidden text-[10px] font-semibold leading-4 text-slate-500 sm:block">
                         {body as string}
                       </p>
                     </div>
@@ -394,61 +438,8 @@ export default async function Home() {
                 })}
               </div>
             </div>
-            <div className="relative mx-auto w-full max-w-3xl pb-5 lg:mx-0">
-              <div className="rounded-xl border border-slate-200 bg-slate-100/80 p-2 shadow-[0_28px_60px_rgba(16,38,58,0.16)]">
-                <div className="mb-2 flex gap-1 px-1.5 pt-0.5">
-                  <i className="size-1.5 rounded-full bg-slate-300" />
-                  <i className="size-1.5 rounded-full bg-slate-300" />
-                  <i className="size-1.5 rounded-full bg-slate-300" />
-                </div>
-                <div className="grid grid-cols-[105px_1fr] overflow-hidden rounded-lg border border-slate-200 bg-white">
-                  <aside className="hidden border-r border-slate-100 px-3 py-4 text-[9px] font-bold text-slate-500 sm:block">
-                    <p className="mb-5 text-lg font-black tracking-[-0.07em] text-[#123257]">
-                      Whisk<span className="text-teal-600">Desk</span>
-                    </p>
-                    {[
-                      [ClipboardList, "Prep Board"],
-                      [ShoppingBag, "Orders"],
-                      [UsersRound, "Customers"],
-                      [CalendarDays, "Subscriptions"],
-                      [CircleDollarSign, "Payments"],
-                    ].map(([Icon, label], index) => {
-                      const NavIcon = Icon as typeof ClipboardList;
-                      return (
-                        <div
-                          className={`mb-2 flex items-center gap-2 rounded-md px-2 py-2 ${index === 0 ? "bg-[#e7f4f4] text-[#123257]" : ""}`}
-                          key={label as string}
-                        >
-                          <NavIcon className="size-3" />
-                          {label as string}
-                        </div>
-                      );
-                    })}
-                    <div className="mt-8 border-t border-slate-100 pt-3">
-                      Kitchen
-                      <br />
-                      <span className="text-slate-700">Tiffin Kitchen</span>
-                    </div>
-                  </aside>
-                  <PrepBoardPreview />
-                </div>
-              </div>
-              <div className="absolute -bottom-5 right-1 w-[32%] min-w-42 rounded-[2rem] border-[5px] border-slate-800 bg-white p-1.5 shadow-[0_20px_36px_rgba(16,38,58,0.22)] sm:right-4">
-                <div className="mb-1.5 flex items-center justify-between px-1.5 pt-1 text-[7px] font-bold">
-                  <Menu className="size-2.5" /> Today, 16 May{" "}
-                  <span className="rounded-full bg-[#123f69] p-1 text-white">
-                    +
-                  </span>
-                </div>
-                <div className="flex gap-1 border-b border-slate-100 px-1 pb-1 text-[6px] font-bold text-slate-500">
-                  <span className="rounded bg-slate-100 px-1 py-0.5">
-                    To prep 8
-                  </span>
-                  <span>In progress 5</span>
-                  <span>Ready 6</span>
-                </div>
-                <PrepBoardPreview compact />
-              </div>
+            <div className="relative mx-auto hidden w-full max-w-3xl lg:block lg:mx-0">
+              <ProductPreview />
             </div>
           </div>
         </div>
@@ -457,7 +448,7 @@ export default async function Home() {
         className="scroll-mt-24 border-y border-[#e4eeee] bg-white"
         id="how-it-works"
       >
-        <div className="mx-auto max-w-7xl px-5 py-16 sm:px-8 lg:px-10">
+        <div className="mx-auto w-full max-w-7xl px-4 py-20 sm:px-6 md:px-8 lg:py-24">
           <div className="max-w-2xl">
             <p className="text-sm font-extrabold uppercase tracking-[0.12em] text-teal-700">
               How it works
@@ -466,7 +457,7 @@ export default async function Home() {
               A calmer day starts with one clear desk.
             </h2>
           </div>
-          <div className="mt-10 grid gap-5 md:grid-cols-3">
+          <div className="mt-12 grid gap-5 md:grid-cols-3">
             {[
               [
                 "01",
@@ -485,13 +476,13 @@ export default async function Home() {
               ],
             ].map(([number, title, body]) => (
               <div
-                className="rounded-xl border border-[#dcebed] bg-[#fbfdfd] p-6"
+                className="rounded-2xl border border-[#dcebed] bg-[#fbfdfd] p-7 transition hover:-translate-y-1 hover:border-teal-200 hover:shadow-[0_14px_34px_rgba(16,38,58,0.07)]"
                 key={number}
               >
                 <span className="text-sm font-black text-teal-700">
                   {number}
                 </span>
-                <h3 className="mt-7 text-lg font-extrabold text-[#123257]">
+                <h3 className="mt-8 text-xl font-extrabold text-[#123257]">
                   {title}
                 </h3>
                 <p className="mt-2 text-sm font-medium leading-6 text-[#526c80]">
@@ -503,19 +494,17 @@ export default async function Home() {
         </div>
       </section>
       <section
-        className="scroll-mt-6 mx-auto grid max-w-7xl items-center gap-10 px-5 py-20 sm:px-8 lg:grid-cols-[0.72fr_1.28fr] lg:px-10"
+        className="mx-auto grid w-full max-w-7xl scroll-mt-24 items-center gap-12 px-4 py-20 sm:px-6 md:px-8 lg:grid-cols-[0.72fr_1.28fr] lg:py-28"
         id="proof"
       >
         <div className="max-w-md">
           <div className="inline-flex rounded-lg bg-[#e5f5f4] p-3 text-teal-700">
             <ClipboardList className="size-6" />
           </div>
-          <p className="mt-7 text-2xl font-black tracking-[-0.035em]">
-            1. Know what to cook next
-          </p>
+          <p className="mt-7 text-sm font-extrabold uppercase tracking-[0.12em] text-teal-700">Daily prep</p>
+          <h2 className="mt-3 text-3xl font-black tracking-[-0.04em]">Know what to cook next</h2>
           <p className="mt-4 text-sm font-medium leading-6 text-[#526c80]">
-            The Prep Board shows today&apos;s orders in simple columns, so your
-            kitchen stays focused.
+            Turn today&apos;s orders into one focused queue, so everyone knows what to prepare, pack, and hand off next.
           </p>
           <ul className="mt-6 space-y-3">
             {[
@@ -543,18 +532,16 @@ export default async function Home() {
         <PrepBoardPreview />
       </section>
       <section className="scroll-mt-6 bg-[#f5fbfb]" id="features">
-        <div className="mx-auto grid max-w-7xl items-center gap-12 px-5 py-20 sm:px-8 lg:grid-cols-[1.28fr_0.72fr] lg:px-10">
+        <div className="mx-auto grid w-full max-w-7xl items-center gap-12 px-4 py-20 sm:px-6 md:px-8 lg:grid-cols-[1.28fr_0.72fr] lg:py-28">
           <OrdersPreview />
           <div className="max-w-md lg:justify-self-end">
             <div className="inline-flex rounded-lg bg-[#e5f5f4] p-3 text-teal-700">
               <Search className="size-6" />
             </div>
-            <p className="mt-7 text-2xl font-black tracking-[-0.035em]">
-              2. Find any order in seconds
-            </p>
+            <p className="mt-7 text-sm font-extrabold uppercase tracking-[0.12em] text-teal-700">One source of truth</p>
+            <h2 className="mt-3 text-3xl font-black tracking-[-0.04em]">Find any order in seconds</h2>
             <p className="mt-4 text-sm font-medium leading-6 text-[#526c80]">
-              Search across orders, customers, and payments without digging
-              through chats or notes.
+              Search orders, customers, and payments without scrolling through old chats or flipping between notebooks.
             </p>
             <ul className="mt-6 space-y-3">
               {[
@@ -581,18 +568,16 @@ export default async function Home() {
           </div>
         </div>
       </section>
-      <section className="mx-auto max-w-7xl px-5 py-20 sm:px-8 lg:px-10">
-        <div className="grid gap-10 lg:grid-cols-[0.8fr_2.2fr]">
+      <section className="mx-auto w-full max-w-7xl px-4 py-20 sm:px-6 md:px-8 lg:py-28">
+        <div className="grid gap-12 lg:grid-cols-[0.8fr_2.2fr]">
           <div>
             <div className="inline-flex rounded-lg bg-[#e5f5f4] p-3 text-teal-700">
               <MessageCircle className="size-6" />
             </div>
-            <p className="mt-7 max-w-xs text-2xl font-black leading-tight tracking-[-0.035em]">
-              3. Works the way small kitchens already work
-            </p>
+            <p className="mt-7 text-sm font-extrabold uppercase tracking-[0.12em] text-teal-700">Made for your workflow</p>
+            <h2 className="mt-3 max-w-xs text-3xl font-black leading-tight tracking-[-0.04em]">Works the way small kitchens already work</h2>
             <p className="mt-4 max-w-xs text-sm font-medium leading-6 text-[#526c80]">
-              From WhatsApp orders to subscriptions and payments - everything in
-              one place.
+              Bring WhatsApp orders, phone calls, repeat plans, and payment follow-ups into one dependable routine.
             </p>
           </div>
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -617,7 +602,7 @@ export default async function Home() {
         </div>
       </section>
       <section className="scroll-mt-6 bg-[#f5fbfb]" id="customers">
-        <div className="mx-auto max-w-7xl px-5 py-20 sm:px-8 lg:px-10">
+        <div className="mx-auto w-full max-w-7xl px-4 py-20 sm:px-6 md:px-8 lg:py-28">
           <div className="max-w-2xl">
             <p className="text-sm font-extrabold uppercase tracking-[0.12em] text-teal-700">
               Made for real food businesses
@@ -661,8 +646,8 @@ export default async function Home() {
         </div>
       </section>
       <footer className="border-t border-[#e4eeee] bg-white">
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 px-5 py-7 text-xs font-semibold text-slate-500 sm:flex-row sm:px-8 lg:px-10">
-          <Brand />
+        <div className="mx-auto flex w-full max-w-7xl flex-col items-center justify-between gap-5 px-4 py-8 text-xs font-semibold text-slate-500 sm:flex-row sm:px-6 md:px-8">
+          <MarketingBrand />
           <div className="flex gap-5">
             <Link href="/login">Sign in</Link>
             <Link href="/signup">Start free</Link>

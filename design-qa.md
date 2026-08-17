@@ -1,145 +1,49 @@
-# Orders list design QA
+# Signup page design QA
 
-Source visual truth: User-supplied desktop and mobile Orders-list reference image in this conversation.
+Source visual truth: user-supplied WhiskDesk signup-page reference image in this conversation.
 
-Implementation target: `src/app/(home)/orders/page.tsx` and `src/components/orders/OrdersTable.tsx`.
+Implementation target: `src/app/(auth)/signup/page.tsx` and `src/components/auth/AuthForms.tsx`.
 
-Viewport and state: desktop and mobile list views, default Orders state.
+## Comparison target
 
-## Evidence
-
-- Source capture: available in the conversation.
-- Implementation capture: unavailable. The configured in-app browser has no available surfaces, so a browser-rendered local screenshot and console check could not be captured.
-- Focused-region comparison: not performed because the rendered implementation artifact is unavailable.
-
-## Required fidelity surfaces
-
-- Fonts and typography: implemented with the project’s existing type scale; browser verification blocked.
-- Spacing and layout rhythm: implemented for the reference’s dense desktop table and stacked mobile cards; browser verification blocked.
-- Colors and visual tokens: uses existing WhiskDesk neutral, navy, teal, and semantic status tokens; browser verification blocked.
-- Image quality and asset fidelity: no new image assets are required by the Orders reference; existing product navigation assets are unchanged.
-- Copy and content: implemented with Orders, Due today, Unpaid value, date-gated export, and inline filter copy.
-
-## Primary interactions implemented
-
-- Filters update the URL as values change; Clear all resets them.
-- Date ranges wait for the completed start/end selection before navigating.
-- Quick table-header chips toggle on and off, with All clearing their filters.
-- Order rows and mobile cards open the order detail.
-- Export requires both dates, uses the shared date-range picker, and opens in a compact modal.
-- Exports are generated as native `.xlsx` workbooks so the file extension and payload format match.
-- Column visibility, table-header density, in-table pagination, filter drawer, and deletion controls remain interactive.
-
-## Findings
-
-- [P1] Browser-rendered comparison is blocked.
-  Evidence: browser discovery returned no available in-app browser surfaces.
-  Impact: visual fidelity and browser console state cannot be verified against the supplied reference.
-  Fix: reconnect an in-app browser, capture desktop and 390px mobile states, and compare them with the reference.
-
-## Implementation checklist
-
-- [x] Build responsive Orders list.
-- [x] Add date-gated Excel-compatible export.
-- [x] Run lint and production build.
-- [ ] Capture and visually compare browser-rendered desktop and mobile states.
-
-final result: blocked
-
----
-
-# Landing page design QA
-
-Source visual truth: User-supplied WhiskDesk landing page reference in this conversation.
-
-Implementation target: `src/app/page.tsx` and `src/proxy.ts`.
+- Source screenshot: conversation attachment; 1487 × 1058 px desktop signup state.
+- Implementation route: `/signup`; unauthenticated default state.
+- Implementation screenshot: unavailable. The configured browser runtime reports no available browser surfaces, so a browser-rendered capture, responsive visual comparison, and console check cannot be completed.
 
 ## Implemented
 
-- Product-proof landing page with a Prep Board hero, mobile companion preview, searchable-order proof, and workflow cards for WhatsApp, phone orders, subscriptions, and payments.
-- Responsive layout that retains legible proof surfaces from mobile through desktop.
-- Root-route auth handling: authenticated users entering `/` are redirected to `/dashboard`; unauthenticated users see the landing page.
-- Navigation and conversion links target their relevant page or in-page content.
+- The landing and signup pages now share the same fixed marketing navbar, including the persistent sign-in action.
+- Landing content now uses the app-wide `px-4 md:px-8` content width rather than a separate centered maximum width.
+- Signup is a fixed-height, form-first layout: marketing context is reserved for desktop, while small screens retain only the compact form and always-visible navbar sign-in action.
+- Full workspace signup form retained with existing server action, validation, tenant setup, sign-in links, button pending state, and a show/hide-password control.
 
-## Verification
+## Fidelity surfaces
 
-- `npm run lint` passed with the existing unused `ReactQueryDevtools` warning only.
-- `npm run build` passed, including TypeScript and the production Next.js build.
-- Browser-rendered visual capture is unavailable: no in-app browser control surface is configured in this workspace, so a screenshot comparison and console check could not be completed.
+- Fonts and typography: Inter and the existing project weight scale are used; hierarchy and copy follow the reference. Browser-rendered wrapping remains unverified.
+- Spacing and layout rhythm: desktop track sizes, form-panel spacing, card radii, fixed-height behavior, and small-screen form compaction were implemented. Rendered comparison is blocked.
+- Colors and visual tokens: uses the established WhiskDesk navy, teal, white, and quiet teal surface tokens; no new gradient treatment was introduced.
+- Image quality and asset fidelity: the existing WhiskDesk logo image is used; operational icons use the installed icon library. No generated imagery was required by the supplied UI reference.
+- Copy and content: reference account-creation copy, support language, and signup fields are represented; the date is generated in Asia/Kolkata time rather than hardcoded.
 
-## Findings
+## Primary interactions tested
 
-- [P1] Visual comparison is blocked until an in-app browser surface is available.
-
-final result: blocked
-
----
-
-# Customers list design QA
-
-Source visual truth: User-supplied desktop and mobile Customers-list reference image in this conversation.
-
-Implementation target: `src/components/customers/CustomersWorkspace.tsx` and `src/components/customers/CustomersTable.tsx`.
-
-## Implemented interactions
-
-- Full-width page header actions: native Excel export, columns, and Add customer.
-- Auto-applying filters with Clear all and date-range completion before navigation.
-- Toggleable All, New, VIP, and Owes payment quick filters.
-- Row and card navigation, density control, and pagination within the table card.
-- Tenant-scoped new-customer and unpaid-customer metrics.
+- `npm run lint` completed with only the existing unused `ReactQueryDevtools` warning.
+- `npm run build` completed successfully, including TypeScript and the production Next.js build.
+- Server response checks for `/signup` and `/` returned `200` after the responsive/navbar update.
+- Browser interactions and console errors could not be tested because no browser surface is available.
 
 ## Findings
 
-- [P1] Browser-rendered visual comparison is blocked because the configured in-app browser has no available surface.
+- [P1] Browser-rendered fidelity comparison is blocked.
+  Evidence: the browser runtime discovery returned an empty list after local preview connection setup.
+  Impact: the supplied desktop reference cannot be compared side-by-side with the rendered implementation, and responsive visual QA cannot be completed.
+  Fix: connect an in-app or external browser surface, capture the unauthenticated `/signup` page at 1487 × 1058 px and a mobile width, then compare both against the source image.
 
-final result: blocked
+## Implementation checklist
 
----
-
-# Payments list design QA
-
-Source visual truth: User-supplied desktop and mobile Payments-list reference image in this conversation.
-
-Implementation target: `src/components/payments/PaymentsWorkspace.tsx` and `src/components/payments/PaymentsTable.tsx`.
-
-## Implemented interactions
-
-- Header actions for Excel export, columns, and adding a payment.
-- Instant filter updates with Clear all and date-range completion gating.
-- Toggleable All, Successful, Pending, and Refunded table chips.
-- Payment rows/cards open their detail; density and pagination stay within the table card.
-- Tenant-scoped collection and pending-value metrics, plus payment allocation context.
-
-## Findings
-
-- [P1] Browser-rendered visual comparison is blocked because the configured in-app browser has no available surface.
-
-final result: blocked
-
----
-
-# Subscriptions list design QA
-
-Source visual truth: User-supplied desktop and mobile Subscriptions-list reference image in this conversation.
-
-Implementation target: `src/components/subscriptions/SubscriptionsWorkspace.tsx` and `src/components/subscriptions/SubscriptionsTable.tsx`.
-
-## Evidence
-
-- Source capture: available in the conversation.
-- Implementation capture: unavailable. No in-app browser surface is available for a browser-rendered comparison or console check.
-
-## Implemented interactions
-
-- Full-width page header actions: native Excel export, columns, and Add subscription.
-- Instant filters with Clear all and range completion before navigation.
-- Toggleable All, Active, Paused, and Billing due quick filters.
-- Row/card navigation, density control, and pagination within the table card.
-- Tenant-scoped active-subscription and billing-due metrics.
-
-## Findings
-
-- [P1] Browser-rendered visual comparison is blocked because the configured in-app browser has no available surface.
+- [x] Build the signup page and retain the existing signup flow.
+- [x] Run lint and production build.
+- [x] Confirm the route responds.
+- [ ] Capture browser-rendered desktop and mobile states and complete visual comparison.
 
 final result: blocked
